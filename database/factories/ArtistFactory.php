@@ -3,9 +3,11 @@
 namespace Database\Factories;
 
 use App\Helpers\Ulid;
+use App\Models\Artist;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
+/** @extends Factory<Artist> */
 class ArtistFactory extends Factory
 {
     /** @inheritdoc */
@@ -13,7 +15,7 @@ class ArtistFactory extends Factory
     {
         return [
             'user_id' => User::factory(),
-            'name' => $this->faker->name,
+            'name' => fake()->name,
             'image' => Ulid::generate() . '.jpg',
         ];
     }

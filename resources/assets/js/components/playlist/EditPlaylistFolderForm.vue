@@ -1,62 +1,76 @@
 <template>
-  <form @submit.prevent="handleSubmit" @keydown.esc="maybeClose">
+  <form name="edit-playlist-folder" @submit.prevent="handleSubmit" @keydown.esc="maybeClose">
     <header>
-      <h1>Rename Playlist Folder</h1>
+      <h1>Edit Playlist Folder</h1>
     </header>
 
-    <main>
+    <main class="flex flex-col gap-4">
       <FormRow>
         <TextInput
           v-model="data.name"
           v-koel-focus
+          aria-label="Folder name"
           name="name"
           placeholder="Folder name"
           required
-          title="Folder name"
         />
+      </FormRow>
+      <FormRow>
+        <template #label>Parent Folder</template>
+        <SelectBox v-model="data.parent_id">
+          <option :value="null">Root</option>
+          <option v-for="parent in parentFolders" :key="parent.id" :value="parent.id">
+            {{ playlistFolderStore.pathFor(parent) }}
+          </option>
+        </SelectBox>
       </FormRow>
     </main>
 
     <footer>
-      <Btn type="submit">Save</Btn>
-      <Btn white @click.prevent="maybeClose">Cancel</Btn>
+      <Btn :disabled="loading" type="submit">Save</Btn>
+      <Btn variant="neutral" @click.prevent="maybeClose">Cancel</Btn>
     </footer>
   </form>
 </template>
 
 <script lang="ts" setup>
-import { pick } from 'lodash'
+import { orderBy, pick } from 'lodash-es'
+import { computed } from 'vue'
 import { playlistFolderStore } from '@/stores/playlistFolderStore'
-import { useDialogBox } from '@/composables/useDialogBox'
-import { useMessageToaster } from '@/composables/useMessageToaster'
-import { useModal } from '@/composables/useModal'
 import { useForm } from '@/composables/useForm'
 
 import Btn from '@/components/ui/form/Btn.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
 import FormRow from '@/components/ui/form/FormRow.vue'
+import SelectBox from '@/components/ui/form/SelectBox.vue'
 
+const props = defineProps<{ folder: PlaylistFolder }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
 
-const { toastSuccess } = useMessageToaster()
-const { showConfirmDialog } = useDialogBox()
+const { folder } = props
+
+const parentFolders = computed(() => {
+  const unavailableParentIds = new Set([
+    folder.id,
+    ...playlistFolderStore.descendantsOf(folder).map(descendant => descendant.id),
+  ])
+
+  return orderBy(
+    playlistFolderStore.state.folders.filter(candidate => !unavailableParentIds.has(candidate.id)),
+    candidate => playlistFolderStore.pathFor(candidate),
+  )
+})
 
 const close = () => emit('close')
 
-const folder = useModal<'EDIT_PLAYLIST_FOLDER_FORM'>().getFromContext('folder')
-
-const { data, isPristine, handleSubmit } = useForm<Pick<PlaylistFolder, 'name'>>({
-  initialValues: pick(folder, 'name'),
-  onSubmit: async ({ name }) => await playlistFolderStore.rename(folder, name),
-  onSuccess: () => {
-    toastSuccess('Playlist folder renamed.')
-    close()
+const { data, loading, handleSubmit, maybeClose } = useForm<Pick<PlaylistFolder, 'name' | 'parent_id'>>({
+  initialValues: pick(folder, 'name', 'parent_id'),
+  toast: {
+    loading: 'Saving folder…',
+    success: 'Playlist folder updated.',
   },
+  onSubmit: async changes => await playlistFolderStore.update(folder, changes),
+  onSuccess: close,
+  onClose: close,
 })
-
-const maybeClose = async () => {
-  if (isPristine() || await showConfirmDialog('Discard all changes?')) {
-    close()
-  }
-}
 </script>

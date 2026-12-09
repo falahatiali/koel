@@ -11,7 +11,7 @@ use App\Models\Playlist;
 use App\Models\User;
 use App\Repositories\PlaylistFolderRepository;
 use App\Repositories\PlaylistRepository;
-use App\Services\PlaylistService;
+use App\Services\Playlist\PlaylistService;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Validation\ValidationException;
 
@@ -22,9 +22,8 @@ class PlaylistController extends Controller
         private readonly PlaylistService $playlistService,
         private readonly PlaylistRepository $playlistRepository,
         private readonly PlaylistFolderRepository $folderRepository,
-        private readonly Authenticatable $user
-    ) {
-    }
+        private readonly Authenticatable $user,
+    ) {}
 
     public function index()
     {
@@ -61,7 +60,7 @@ class PlaylistController extends Controller
     {
         $this->authorize('own', $playlist);
 
-        $playlist->delete();
+        $this->playlistService->deletePlaylist($playlist);
 
         return response()->noContent();
     }

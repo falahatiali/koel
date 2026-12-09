@@ -15,29 +15,35 @@
 </template>
 
 <script lang="ts" setup>
-import { take } from 'lodash'
 import { computed, ref, toRefs, watch } from 'vue'
-import defaultCover from '@/../img/covers/default.svg'
+import { useBranding } from '@/composables/useBranding'
 
 const props = defineProps<{ thumbnails: string[] }>()
 const { thumbnails } = toRefs(props)
 
+const { cover: defaultCover } = useBranding()
 const defaultBackgroundImage = `url(${defaultCover})`
 const displayedThumbnails = ref<string[]>([])
 
-watch(thumbnails, () => {
-  if (thumbnails.value.length === 0) {
-    displayedThumbnails.value = [defaultCover]
-  } else {
-    displayedThumbnails.value = take(thumbnails.value, thumbnails.value.length < 4 ? 1 : 4)
-      .map(url => url || defaultCover)
-  }
-}, { immediate: true })
+watch(
+  thumbnails,
+  () => {
+    if (thumbnails.value.length === 0) {
+      displayedThumbnails.value = [defaultCover]
+    } else {
+      displayedThumbnails.value = thumbnails.value
+        .slice(0, thumbnails.value.length < 4 ? 1 : 4)
+        .map(url => url || defaultCover)
+    }
+  },
+  { immediate: true },
+)
 
-const layout = computed(() => displayedThumbnails.value.length < 4 ? 'single' : 'tiles')
+const layout = computed(() => (displayedThumbnails.value.length < 4 ? 'single' : 'tiles'))
 </script>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
 article {
   background-image: v-bind(defaultBackgroundImage);
 

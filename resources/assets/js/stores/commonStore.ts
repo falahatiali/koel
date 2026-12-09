@@ -11,17 +11,19 @@ import { userStore } from '@/stores/userStore'
 
 const initialState = {
   allows_download: false,
+  allows_embedding: true,
+  assignable_roles: [] as Array<{ id: Role; label: string; description: string }>,
   cdn_url: '',
-  current_user: null! as User,
+  current_user: null! as CurrentUser,
   current_version: '',
   koel_plus: {
     active: false,
     short_key: null as string | null,
     customer_name: null as string | null,
     customer_email: null as string | null,
-    product_id: '' as string | null,
   },
   latest_version: '',
+  lyrics_services: [] as string[],
   media_path_set: false,
   playlists: [] as Playlist[],
   playlist_folders: [] as PlaylistFolder[],
@@ -32,9 +34,13 @@ const initialState = {
   uses_spotify: false,
   uses_ticketmaster: false,
   uses_media_browser: false,
+  uses_podcasts: true,
+  uses_radio: true,
+  uses_ai: false,
   users: [] as User[],
   uses_you_tube: false,
   storage_driver: 'local',
+  supports_presigned_uploads: false,
   song_count: 0,
   song_length: 0,
   queue_state: {
@@ -46,6 +52,7 @@ const initialState = {
   supports_batch_downloading: false,
   supports_transcoding: false,
   dir_separator: '/',
+  current_theme: null! as Theme,
 }
 
 type CommonStoreState = typeof initialState
@@ -53,7 +60,7 @@ type CommonStoreState = typeof initialState
 export const commonStore = {
   state: reactive<CommonStoreState>(initialState),
 
-  async init () {
+  async init() {
     Object.assign(this.state, await http.get<CommonStoreState>('data'))
 
     // Always disable YouTube integration on mobile.
@@ -68,7 +75,7 @@ export const commonStore = {
     playlistFolderStore.init(this.state.playlist_folders)
     settingStore.init(this.state.settings)
     queueStore.init(this.state.queue_state)
-    themeStore.init(themeStore.getCurrentTheme())
+    themeStore.init(this.state.current_theme || themeStore.getCurrentTheme())
 
     return this.state
   },

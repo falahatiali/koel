@@ -11,9 +11,10 @@ class GetTrackRequest extends Request
 {
     protected Method $method = Method::GET;
 
-    public function __construct(private readonly string $trackName, private readonly Album $album)
-    {
-    }
+    public function __construct(
+        private readonly string $trackName,
+        private readonly Album $album,
+    ) {}
 
     /** @inheritdoc */
     protected function defaultQuery(): array
@@ -41,6 +42,6 @@ class GetTrackRequest extends Request
 
     public function resolveEndpoint(): string
     {
-        return '/';
+        return '/search';
     }
 }

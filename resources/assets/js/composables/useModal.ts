@@ -1,20 +1,29 @@
-import type { Ref } from 'vue'
-import { inject } from 'vue'
-import { ModalContextKey } from '@/symbols'
+import type { Component } from 'vue'
+import { ModalKey } from '@/config/symbols'
+import { requireInjection } from '@/utils/helpers'
 import type { Modals } from '@/config/modals'
 
-export const useModal = <N extends keyof Modals> () => {
-  const modalContext = inject<Ref<Modals[N]>>(ModalContextKey)
+export const useModal = () => {
+  const modalOptions = requireInjection(ModalKey)
 
-  const getFromContext = <K extends keyof Modals[N]> (key: K): Modals[N][K] => {
-    if (!modalContext || !Object.prototype.hasOwnProperty.call(modalContext.value, key)) {
-      throw new Error(`Modal context does not have a value for ${String(key)}`)
+  const openModal = <K extends keyof Modals = never>(
+    modal: Component,
+    ...args: [Modals[K]] extends [never] ? [] : [props: Modals[K]]
+  ) => {
+    modalOptions.value = {
+      component: modal,
+      props: (args[0] ?? {}) as Record<string, any>,
     }
+  }
 
-    return modalContext.value[key]
+  const closeModal = () => {
+    modalOptions.value = {
+      component: null,
+    }
   }
 
   return {
-    getFromContext,
+    openModal,
+    closeModal,
   }
 }

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\RadioStation;
 use App\Models\User;
 use App\Repositories\RadioStationRepository;
+use App\Services\Image\ImageStorage;
 use App\Values\Radio\RadioStationCreateData;
 use App\Values\Radio\RadioStationUpdateData;
 
@@ -13,15 +14,11 @@ class RadioService
     public function __construct(
         private readonly RadioStationRepository $repository,
         private readonly ImageStorage $imageStorage,
-    ) {
-    }
+    ) {}
 
     public function createRadioStation(RadioStationCreateData $dto, User $user): RadioStation
     {
-        // logo is optional and not critical, so no transaction is needed
-        $logoFileName = rescue_if($dto->logo, function () use ($dto) {
-            return $this->imageStorage->storeImage($dto->logo);
-        });
+        $logoFileName = $this->imageStorage->storeOptionalImage($dto->logo)->fileName;
 
         /** @var RadioStation $station */
         $station = $user->radioStations()->create([
@@ -30,6 +27,7 @@ class RadioService
             'logo' => $logoFileName,
             'description' => $dto->description,
             'is_public' => $dto->isPublic,
+            'homepage_url' => $dto->homepageUrl,
         ]);
 
         return $this->repository->findOneWithUserContext($station->id, $user);
@@ -37,25 +35,28 @@ class RadioService
 
     public function updateRadioStation(RadioStation $radioStation, RadioStationUpdateData $dto): RadioStation
     {
-        $data = [
+        $data = $this->imageStorage->storeOptionalImage($dto->logo)->applyToAttributes([
             'url' => $dto->url,
             'name' => $dto->name,
             'description' => $dto->description,
             'is_public' => $dto->isPublic,
-        ];
-
-        if ($dto->logo) {
-            $data['logo'] = rescue(fn () => $this->imageStorage->storeImage($dto->logo));
-        }
+            'homepage_url' => $dto->homepageUrl,
+        ], 'logo');
 
         $radioStation->update($data);
 
         return $this->repository->findOneWithUserContext($radioStation->id, $radioStation->user);
     }
 
-    public function removeStationLogo(RadioStation $station): void
+    public function deleteRadioStation(RadioStation $radioStation): void
     {
-        $station->logo = null;
-        $station->save(); // will trigger logo cleanup in RadioStation Observer
+        $radioStation->delete();
+    }
+
+    public function deleteRadioStationsByUser(User $user): void
+    {
+        $user
+            ->loadMissing('radioStations')
+            ->radioStations->each(static fn (RadioStation $station) => $station->delete());
     }
 }

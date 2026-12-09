@@ -1,5 +1,5 @@
 import { screen, waitFor } from '@testing-library/vue'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
 import { recentlyPlayedStore } from '@/stores/recentlyPlayedStore'
 import Component from './RecentlyPlayedScreen.vue'
@@ -25,9 +25,20 @@ describe('recentlyPlayedScreen.vue', () => {
   }
 
   it('displays the songs', async () => {
-    await renderComponent(h.factory('song', 3))
+    await renderComponent(h.factory('song').make(3))
 
     screen.getByTestId('song-list')
+    expect(screen.queryByTestId('screen-empty-state')).toBeNull()
+  })
+
+  it('shows only the skeleton while loading', async () => {
+    recentlyPlayedStore.state.playables = []
+    h.mock(recentlyPlayedStore, 'fetch').mockReturnValue(new Promise(() => {}))
+
+    h.render(Component)
+    h.visit('/recently-played')
+
+    await screen.findByRole('status', { name: 'Loading' })
     expect(screen.queryByTestId('screen-empty-state')).toBeNull()
   })
 

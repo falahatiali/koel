@@ -11,7 +11,7 @@ use App\Models\Song;
 use App\Models\User;
 use App\Repositories\SongRepository;
 use App\Repositories\UserRepository;
-use App\Services\ImageStorage;
+use App\Services\AlbumService;
 use App\Values\UploadReference;
 
 /**
@@ -21,11 +21,12 @@ use App\Values\UploadReference;
 class S3LambdaStorage extends S3CompatibleStorage
 {
     public function __construct(
-        private readonly ImageStorage $imageStorage,
+        private readonly AlbumService $albumService,
         private readonly SongRepository $songRepository,
-        private readonly UserRepository $userRepository
+        private readonly UserRepository $userRepository,
+        S3UploadUrlSigner $uploadUrlSigner,
     ) {
-        parent::__construct();
+        parent::__construct($uploadUrlSigner);
     }
 
     public function storeUploadedFile(string $uploadedFilePath, User $uploader): UploadReference
@@ -48,9 +49,9 @@ class S3LambdaStorage extends S3CompatibleStorage
         string $title,
         float $duration,
         int $track,
-        string $lyrics
+        string $lyrics,
     ): Song {
-        $user = $this->userRepository->getFirstAdminUser();
+        $user = $this->userRepository->getOrCreateFirstAdmin();
         $path = Song::getPathFromS3BucketAndKey($bucket, $key);
         $artist = Artist::getOrCreate($user, $artistName);
 
@@ -61,21 +62,23 @@ class S3LambdaStorage extends S3CompatibleStorage
         $album = Album::getOrCreate($albumArtist, $albumName);
 
         if ($cover) {
-            $this->imageStorage->storeAlbumCover($album, base64_decode($cover['data'], true));
+            $this->albumService->storeAlbumCover($album, base64_decode($cover['data'], true));
         }
 
-        return Song::query()->updateOrCreate(['path' => $path], [
-            'album_id' => $album->id,
-            'artist_id' => $artist->id,
-            'title' => $title,
-            'length' => $duration,
-            'track' => $track,
-            'lyrics' => $lyrics,
-            'mtime' => time(),
-            'owner_id' => $user->id,
-            'is_public' => true,
-            'storage' => SongStorageType::S3_LAMBDA,
-        ]);
+        return Song::query()
+            ->wherePath($path)
+            ->updateOrCreate(['path' => $path], [
+                'album_id' => $album->id,
+                'artist_id' => $artist->id,
+                'title' => $title,
+                'length' => $duration,
+                'track' => $track,
+                'lyrics' => $lyrics,
+                'mtime' => time(),
+                'owner_id' => $user->id,
+                'is_public' => true,
+                'storage' => SongStorageType::S3_LAMBDA,
+            ]);
     }
 
     public function deleteSongEntry(string $bucket, string $key): void

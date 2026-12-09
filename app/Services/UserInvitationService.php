@@ -10,14 +10,14 @@ use App\Models\User;
 use App\Repositories\UserRepository;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use SensitiveParameter;
 
 class UserInvitationService
 {
-    public function __construct(private readonly UserRepository $userRepository)
-    {
-    }
+    public function __construct(
+        private readonly UserRepository $userRepository,
+    ) {}
 
     /** @return Collection<array-key, User> */
     public function invite(array $emails, Role $role, User $invitor): Collection
@@ -29,11 +29,14 @@ class UserInvitationService
         });
     }
 
-    public function getUserProspectByToken(string $token): User
+    public function getUserProspectByToken(#[SensitiveParameter] string $token): User
     {
-        return User::query()->where('invitation_token', $token)->firstOr(static function (): never {
-            throw new InvitationNotFoundException();
-        });
+        return User::query()
+            ->where('invitation_token', $token)
+            ->where('invited_at', '>=', now()->subDays(User::INVITATION_LIFETIME_DAYS))
+            ->firstOr(static function (): never {
+                throw new InvitationNotFoundException();
+            });
     }
 
     public function revokeByEmail(string $email): void
@@ -48,27 +51,37 @@ class UserInvitationService
         $role->assertAvailable();
 
         /** @var User $invitee */
-        $invitee = $invitor->organization->users()->create([
-            'name' => '',
-            'email' => $email,
-            'password' => '',
-            'invited_by_id' => $invitor->id,
-            'invitation_token' => Uuid::generate(),
-            'invited_at' => now(),
-        ])->syncRoles($role);
+        $invitee = $invitor
+            ->organization
+            ->users()
+            ->create([
+                'name' => '',
+                'email' => $email,
+                'password' => '',
+                'invited_by_id' => $invitor->id,
+                'invitation_token' => Uuid::generate(),
+                'invited_at' => now(),
+            ]);
+
+        $invitee->syncRoles($role);
 
         Mail::to($email)->queue(new UserInvite($invitee));
 
         return $invitee;
     }
 
-    public function accept(string $token, string $name, string $password): User
-    {
+    public function accept(
+        #[SensitiveParameter]
+        string $token,
+        string $name,
+        #[SensitiveParameter]
+        ?string $password,
+    ): User {
         $user = $this->getUserProspectByToken($token);
 
         $user->update(attributes: [
             'name' => $name,
-            'password' => Hash::make($password),
+            'password' => $password,
             'invitation_token' => null,
             'invitation_accepted_at' => now(),
         ]);

@@ -2,13 +2,13 @@
 
 namespace Tests\Feature;
 
-use App\Services\LastfmService;
-use App\Services\TokenManager;
-use Laravel\Sanctum\NewAccessToken;
-use Laravel\Sanctum\PersonalAccessToken;
-use Mockery;
-use Mockery\MockInterface;
+use App\Http\Integrations\Lastfm\Requests\GetSessionKeyRequest;
+use App\Models\User;
+use Illuminate\Http\Response;
+use Illuminate\Support\Uri;
 use PHPUnit\Framework\Attributes\Test;
+use Saloon\Http\Faking\MockResponse;
+use Saloon\Laravel\Saloon;
 use Tests\TestCase;
 
 use function Tests\create_user;
@@ -19,100 +19,112 @@ class LastfmTest extends TestCase
     public function setSessionKey(): void
     {
         $user = create_user();
-        $this->postAs('api/lastfm/session-key', ['key' => 'foo'], $user)
-            ->assertNoContent();
+        $this->postAs('api/lastfm/session-key', ['key' => 'foo'], $user)->assertNoContent();
 
-        self::assertSame('foo', $user->refresh()->preferences->lastFmSessionKey);
+        static::assertSame('foo', $user->refresh()->preferences->lastFmSessionKey);
     }
 
     #[Test]
-    public function connectToLastfm(): void
+    public function getAuthorizationUrl(): void
     {
         $user = create_user();
-        $token = $user->createToken('Koel')->plainTextToken;
+        $url = $this->getAs('api/lastfm/authorization-url', $user)->assertOk()->json('url');
 
-        /** @var NewAccessToken|MockInterface $temporaryToken */
-        $temporaryToken = Mockery::mock(NewAccessToken::class);
-        $temporaryToken->plainTextToken = 'tmp-token';
+        $authorizationUri = Uri::of($url);
+        $callbackUri = Uri::of($authorizationUri->query()->get('cb'));
 
-        /** @var TokenManager|MockInterface $tokenManager */
-        $tokenManager = $this->mock(TokenManager::class);
-
-        $tokenManager->expects('getUserFromPlainTextToken')
-            ->with($token)
-            ->andReturn($user);
-
-        $tokenManager->expects('createToken')
-            ->with($user)
-            ->andReturn($temporaryToken);
-
-        $this->get('lastfm/connect?api_token=' . $token)
-            ->assertRedirect(
-                'https://www.last.fm/api/auth/?api_key=foo&cb=http%3A%2F%2Flocalhost%2Flastfm%2Fcallback%3Fapi_token%3Dtmp-token' // @phpcs-ignore-line
-            );
+        self::assertSame('https://www.last.fm/api/auth/', $authorizationUri->withQuery([], false)->value());
+        self::assertSame('foo', $authorizationUri->query()->get('api_key'));
+        self::assertSame('lastfm/callback', $callbackUri->path());
+        self::assertSame(['state'], array_keys($callbackUri->query()->all()));
+        self::assertSame(1, $user->tokens()->count());
     }
 
     #[Test]
-    public function testCallback(): void
+    public function getAuthorizationUrlWhenLastfmIsNotConfigured(): void
+    {
+        config(['koel.services.lastfm.secret' => null]);
+
+        $this->getAs('api/lastfm/authorization-url')->assertStatus(Response::HTTP_NOT_IMPLEMENTED);
+    }
+
+    #[Test]
+    public function callbackStoresSessionKeyForTheUserWhoStartedTheFlow(): void
     {
         $user = create_user();
-        $token = $user->createToken('Koel')->plainTextToken;
+        $state = $this->startConnectFlow($user);
 
-        self::assertNotNull(PersonalAccessToken::findToken($token));
+        self::fakeSessionKeyExchange('my-session-key');
 
-        /** @var LastfmService|MockInterface $lastfm */
-        $lastfm = Mockery::mock(LastfmService::class)->makePartial();
-
-        $lastfm->expects('getSessionKey')
-            ->with('lastfm-token')
-            ->andReturn('my-session-key');
-
-        app()->instance(LastfmService::class, $lastfm);
-
-        $this->get('lastfm/callback?token=lastfm-token&api_token=' . urlencode($token))
-            ->assertOk();
+        $this->get("lastfm/callback?token=lastfm-token&state=$state")->assertOk();
 
         self::assertSame('my-session-key', $user->refresh()->preferences->lastFmSessionKey);
-        // make sure the user's api token is deleted
-        self::assertNull(PersonalAccessToken::findToken($token));
     }
 
     #[Test]
-    public function retrieveAndStoreSessionKey(): void
+    public function callbackRejectsUnknownState(): void
     {
-        $user = create_user();
+        $this->get('lastfm/callback?token=lastfm-token&state=unknown')->assertForbidden();
+    }
 
-        /** @var LastfmService|MockInterface $lastfm */
-        $lastfm = Mockery::mock(LastfmService::class)->makePartial();
+    #[Test]
+    public function callbackRejectsReusedState(): void
+    {
+        $state = $this->startConnectFlow(create_user());
 
-        $lastfm->expects('getSessionKey')
-            ->with('foo')
-            ->andReturn('my-session-key');
+        self::fakeSessionKeyExchange('my-session-key');
 
-        app()->instance(LastfmService::class, $lastfm);
+        $this->get("lastfm/callback?token=lastfm-token&state=$state")->assertOk();
+        $this->get("lastfm/callback?token=lastfm-token&state=$state")->assertForbidden();
+    }
 
-        $tokenManager = $this->mock(TokenManager::class);
+    #[Test]
+    public function callbackRejectsExpiredState(): void
+    {
+        $state = $this->startConnectFlow(create_user());
 
-        $tokenManager->expects('getUserFromPlainTextToken')
-            ->with('my-token')
-            ->andReturn($user);
+        $this->travel(11)->minutes();
 
-        $tokenManager->expects('deleteTokenByPlainTextToken');
+        $this->get("lastfm/callback?token=lastfm-token&state=$state")->assertForbidden();
+    }
 
-        $this->get('lastfm/callback?token=foo&api_token=my-token');
+    #[Test]
+    public function failedSessionKeyExchangeStillConsumesState(): void
+    {
+        $user = create_user(['preferences' => ['lastfm_session_key' => null]]);
+        $state = $this->startConnectFlow($user);
 
-        self::assertSame('my-session-key', $user->refresh()->preferences->lastFmSessionKey);
+        self::fakeSessionKeyExchange(null);
+
+        $this->get("lastfm/callback?token=bad-token&state=$state")->assertServerError();
+        $this->get("lastfm/callback?token=bad-token&state=$state")->assertForbidden();
+
+        self::assertNull($user->refresh()->preferences->lastFmSessionKey);
     }
 
     #[Test]
     public function disconnectUser(): void
     {
         $user = create_user();
-        self::assertNotNull($user->preferences->lastFmSessionKey);
+        static::assertNotNull($user->preferences->lastFmSessionKey);
 
         $this->deleteAs('api/lastfm/disconnect', [], $user);
 
         $user->refresh();
-        self::assertNull($user->preferences->lastFmSessionKey);
+        static::assertNull($user->preferences->lastFmSessionKey);
+    }
+
+    private function startConnectFlow(User $user): string
+    {
+        $url = $this->getAs('api/lastfm/authorization-url', $user)->json('url');
+
+        return Uri::of(Uri::of($url)->query()->get('cb'))->query()->get('state');
+    }
+
+    private static function fakeSessionKeyExchange(?string $sessionKey): void
+    {
+        $body = $sessionKey ? ['session' => ['key' => $sessionKey]] : ['error' => 4, 'message' => 'Invalid token'];
+
+        Saloon::fake([GetSessionKeyRequest::class => MockResponse::make($body)]);
     }
 }

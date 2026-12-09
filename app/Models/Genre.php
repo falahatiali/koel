@@ -2,7 +2,11 @@
 
 namespace App\Models;
 
-use App\Builders\GenreBuilder;
+use App\Observers\GenreObserver;
+use Database\Factories\GenreFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\ObservedBy;
+use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -12,32 +16,19 @@ use Laravel\Scout\Searchable;
  * @property int $id
  * @property string $public_id
  * @property string $name
+ *
+ * @method static GenreFactory factory(...$parameters)
  */
+#[Fillable(['public_id', 'name'])]
+#[ObservedBy(GenreObserver::class)]
+#[WithoutTimestamps]
 class Genre extends Model
 {
     use HasFactory;
     use Searchable;
 
-    public const NO_GENRE_PUBLIC_ID = 'no-genre';
-    public const NO_GENRE_NAME = '';
-
-    public $timestamps = false;
-
-    protected $fillable = [
-        'public_id',
-        'name',
-    ];
-
-    public static function query(): GenreBuilder
-    {
-        /** @var GenreBuilder */
-        return parent::query();
-    }
-
-    public function newEloquentBuilder($query): GenreBuilder
-    {
-        return new GenreBuilder($query);
-    }
+    public const string NO_GENRE_PUBLIC_ID = 'no-genre';
+    public const string NO_GENRE_NAME = '';
 
     public function songs(): BelongsToMany
     {
@@ -54,9 +45,7 @@ class Genre extends Model
         $name = trim($name);
 
         /** @var static */
-        return static::query()->firstOrCreate(
-            ['name' => $name],
-        );
+        return static::query()->firstOrCreate(['name' => $name]);
     }
 
     /** @inheritdoc  */

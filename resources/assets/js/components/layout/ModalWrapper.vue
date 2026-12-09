@@ -1,103 +1,81 @@
 <template>
   <dialog
     ref="dialog"
-    class="text-k-text-primary min-w-full md:min-w-[480px] border-0 p-0 rounded-md overflow-visible bg-k-bg-primary backdrop:bg-black/70"
-    @close.prevent
+    :class="{ resizable }"
+    class="m-auto text-k-fg min-w-full md:min-w-[480px] border-0 md:border md:border-k-fg-10 md:shadow-2xl p-0 md:rounded-xl overflow-visible bg-k-bg backdrop:bg-black/70"
+    @cancel.prevent="forwardEscapeToModalContent"
+    @close="closeIfDismissedNatively"
+    @keydown.esc="handleDialogEscape"
   >
-    <Component
-      :is="modalNameToComponentMap[activeModalName]"
-      v-if="activeModalName"
-      @close="close"
+    <component :is="options.component" v-if="options.component" v-bind="props" @close="close" />
+    <span
+      v-if="resizable"
+      aria-hidden="true"
+      class="grip absolute bottom-1 right-1 size-3 cursor-nwse-resize"
+      data-testid="modal-resize-grip"
+      @pointerdown.prevent="startResizing"
     />
   </dialog>
 </template>
 
 <script lang="ts" setup>
-import { provide, ref, watch } from 'vue'
-import { arrayify, defineAsyncComponent } from '@/utils/helpers'
-import { eventBus } from '@/utils/eventBus'
-import { ModalContextKey } from '@/symbols'
-import type { Modals } from '@/config/modals'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { requireInjection } from '@/utils/helpers'
+import { ModalKey } from '@/config/symbols'
+import { useResizableModal } from '@/composables/useResizableModal'
+import { useModalDialogs } from '@/composables/useModalDialogs'
 
-const modalNameToComponentMap: Record<keyof Modals, Closure> = {
-  ABOUT_KOEL: defineAsyncComponent(() => import('@/components/meta/AboutKoelModal.vue')),
-  ADD_PODCAST_FORM: defineAsyncComponent(() => import('@/components/podcast/AddPodcastForm.vue')),
-  ADD_RADIO_STATION_FORM: defineAsyncComponent(() => import('@/components/radio/AddRadioStationForm.vue')),
-  ADD_USER_FORM: defineAsyncComponent(() => import('@/components/user/AddUserForm.vue')),
-  CREATE_EMBED_FORM: defineAsyncComponent(() => import('@/components/embed/CreateEmbedForm.vue')),
-  CREATE_PLAYLIST_FOLDER_FORM: defineAsyncComponent(() => import('@/components/playlist/CreatePlaylistFolderForm.vue')),
-  CREATE_PLAYLIST_FORM: defineAsyncComponent(() => import('@/components/playlist/CreatePlaylistForm.vue')),
-  CREATE_SMART_PLAYLIST_FORM: defineAsyncComponent(() => import('@/components/playlist/smart-playlist/CreateSmartPlaylistForm.vue')),
-  EDIT_ALBUM_FORM: defineAsyncComponent(() => import('@/components/album/EditAlbumForm.vue')),
-  EDIT_ARTIST_FORM: defineAsyncComponent(() => import('@/components/artist/EditArtistForm.vue')),
-  EDIT_PLAYLIST_FOLDER_FORM: defineAsyncComponent(() => import('@/components/playlist/EditPlaylistFolderForm.vue')),
-  EDIT_PLAYLIST_FORM: defineAsyncComponent(() => import('@/components/playlist/EditPlaylistForm.vue')),
-  EDIT_RADIO_STATION_FORM: defineAsyncComponent(() => import('@/components/radio/EditRadioStationForm.vue')),
-  EDIT_SMART_PLAYLIST_FORM: defineAsyncComponent(() => import('@/components/playlist/smart-playlist/EditSmartPlaylistForm.vue')),
-  EDIT_SONG_FORM: defineAsyncComponent(() => import('@/components/playable/EditSongForm.vue')),
-  EDIT_USER_FORM: defineAsyncComponent(() => import('@/components/user/EditUserForm.vue')),
-  EQUALIZER: defineAsyncComponent(() => import('@/components/ui/equalizer/Equalizer.vue')),
-  INVITE_USER_FORM: defineAsyncComponent(() => import('@/components/user/InviteUserForm.vue')),
-  KOEL_PLUS: defineAsyncComponent(() => import('@/components/koel-plus/KoelPlusModal.vue')),
-  PLAYLIST_COLLABORATION: defineAsyncComponent(() => import('@/components/playlist/PlaylistCollaborationModal.vue')),
-}
+const { showModalDialog } = useModalDialogs()
 
 const dialog = ref<HTMLDialogElement>()
-const activeModalName = ref<keyof Modals | null>(null)
-const context = ref<Record<string, any>>({})
+const options = requireInjection(ModalKey)
+const { resizable, startResizing } = useResizableModal(dialog)
 
-provide(ModalContextKey, context)
+const toggleCssClass = (...classes: string[]) => classes.forEach(c => dialog.value?.classList.toggle(c))
 
-watch(activeModalName, name => name ? dialog.value?.showModal() : dialog.value?.close())
+const props = computed(() => ({
+  ...(options.value.props || {}),
+  toggleCssClass:
+    options.value.props && 'toggleCssClass' in options.value.props
+      ? options.value.props.toggleCssClass
+      : toggleCssClass,
+}))
 
 const close = () => {
-  activeModalName.value = null
-  context.value = {}
+  options.value = {
+    component: null,
+  }
 }
 
-const showModal = <N extends keyof Modals> (
-  name: N,
-  ...args: [Modals[N]] extends [never] ? [] : [ctx: Modals[N]]
-) => {
-  context.value = (args[0] ?? {}) as Modals[N]
-  activeModalName.value = name
+const forwardEscapeToModalContent = () =>
+  dialog.value?.firstElementChild?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+
+const handleDialogEscape = (event: KeyboardEvent) => {
+  event.preventDefault()
+
+  if (!dialog.value?.firstElementChild?.contains(event.target as Node)) {
+    forwardEscapeToModalContent()
+  }
 }
 
-eventBus.on('MODAL_SHOW_ABOUT_KOEL', () => showModal('ABOUT_KOEL'))
-  .on('MODAL_SHOW_KOEL_PLUS', () => showModal('KOEL_PLUS'))
-  .on('MODAL_SHOW_ADD_USER_FORM', () => showModal('ADD_USER_FORM'))
-  .on('MODAL_SHOW_INVITE_USER_FORM', () => showModal('INVITE_USER_FORM'))
-  .on('MODAL_SHOW_CREATE_EMBED_FORM', embeddable => showModal('CREATE_EMBED_FORM', { embeddable }))
-  .on('MODAL_SHOW_CREATE_PLAYLIST_FORM', (folder, playables) => showModal('CREATE_PLAYLIST_FORM', {
-    folder: folder ?? null,
-    playables: playables ? arrayify(playables) : [],
-  }))
-  .on('MODAL_SHOW_CREATE_SMART_PLAYLIST_FORM', folder => showModal('CREATE_SMART_PLAYLIST_FORM', {
-    folder: folder ?? null,
-  }))
-  .on('MODAL_SHOW_CREATE_PLAYLIST_FOLDER_FORM', () => showModal('CREATE_PLAYLIST_FOLDER_FORM'))
-  .on('MODAL_SHOW_EDIT_PLAYLIST_FORM', playlist => showModal(
-    playlist.is_smart ? 'EDIT_SMART_PLAYLIST_FORM' : 'EDIT_PLAYLIST_FORM',
-    { playlist },
-  ))
-  .on('MODAL_SHOW_EDIT_ALBUM_FORM', album => showModal('EDIT_ALBUM_FORM', { album }))
-  .on('MODAL_SHOW_EDIT_ARTIST_FORM', artist => showModal('EDIT_ARTIST_FORM', { artist }))
-  .on('MODAL_SHOW_EDIT_USER_FORM', user => showModal('EDIT_USER_FORM', { user }))
-  .on('MODAL_SHOW_EDIT_SONG_FORM', (songs, initialTab: EditSongFormTabName = 'details') => showModal('EDIT_SONG_FORM', {
-    initialTab,
-    songs: arrayify(songs),
-  }))
-  .on('MODAL_SHOW_EDIT_PLAYLIST_FOLDER_FORM', folder => showModal('EDIT_PLAYLIST_FOLDER_FORM', { folder }))
-  .on('MODAL_SHOW_PLAYLIST_COLLABORATION', playlist => showModal('PLAYLIST_COLLABORATION', { playlist }))
-  .on('MODAL_SHOW_ADD_PODCAST_FORM', () => showModal('ADD_PODCAST_FORM'))
-  .on('MODAL_SHOW_ADD_RADIO_STATION_FORM', () => showModal('ADD_RADIO_STATION_FORM'))
-  .on('MODAL_SHOW_EDIT_RADIO_STATION_FORM', station => showModal('EDIT_RADIO_STATION_FORM', { station }))
-  .on('MODAL_SHOW_EQUALIZER', () => showModal('EQUALIZER'))
+const closeIfDismissedNatively = () => {
+  if (!dialog.value?.open) {
+    close()
+  }
+}
+
+watch(
+  () => options.value.component,
+  component => (component ? dialog.value && showModalDialog(dialog.value) : dialog.value?.close()),
+)
+
+onBeforeUnmount(() => dialog.value?.close())
 </script>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
 dialog {
-  :deep(> *) {
+  :deep(> *:not(.grip)) {
     @apply relative;
 
     > header,
@@ -107,16 +85,43 @@ dialog {
     }
 
     > header {
-      @apply flex bg-k-bg-secondary rounded-t-md;
+      @apply flex bg-k-fg-5 md:rounded-t-xl;
 
       h1 {
-        @apply text-3xl leading-normal overflow-hidden text-ellipsis whitespace-nowrap;
+        @apply text-3xl leading-normal truncate;
       }
     }
 
     > footer {
-      @apply mt-0 bg-black/10 border-t border-white/5 space-x-2 rounded-b-md;
+      @apply mt-0 bg-black/10 border-t border-k-fg-5 space-x-2 md:rounded-b-xl;
     }
   }
+
+  &.resizable[open] {
+    @apply flex flex-col;
+  }
+
+  &.resizable :deep(> form) {
+    @apply flex-1 min-h-0 flex flex-col w-full max-w-none max-h-none;
+
+    > main {
+      @apply flex-1 overflow-auto;
+    }
+
+    > footer {
+      @apply mt-auto;
+    }
+  }
+}
+
+.grip {
+  background: linear-gradient(
+    135deg,
+    transparent 45%,
+    var(--k-fg-30) 45% 55%,
+    transparent 55% 70%,
+    var(--k-fg-30) 70% 80%,
+    transparent 80%
+  );
 }
 </style>

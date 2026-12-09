@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
 import { screen } from '@testing-library/vue'
 import Component from './EmbedAudioPlayerPlayButton.vue'
@@ -26,11 +26,12 @@ describe('embedAudioPlayerPlayButton.vue', async () => {
     ['Paused', 'icon-play', 'Play/Resume'],
     ['Stopped', 'icon-play', 'Play/Resume'],
   ])('renders and functions state %s with proper text and icon', async (playbackState, iconTestId, buttonText) => {
-    const playable = playbackState === undefined
-      ? undefined
-      : h.factory('song', {
-          playback_state: playbackState,
-        })
+    const playable =
+      playbackState === undefined
+        ? undefined
+        : h.factory('song').make({
+            playback_state: playbackState,
+          })
 
     const { emitted } = renderComponent(playable)
 
@@ -41,7 +42,7 @@ describe('embedAudioPlayerPlayButton.vue', async () => {
   })
 
   it('applies a .preview-wrapper class in Preview mode', () => {
-    renderComponent(h.factory('song'), true)
+    renderComponent(h.factory('song').make(), true)
     expect(screen.getByTestId('wrapper').classList.contains('preview-wrapper')).toBe(true)
   })
 })

@@ -2,73 +2,68 @@
   <BaseCard
     v-if="showing"
     :entity="artist"
-    :layout="layout"
-    :title="artist.name"
     @contextmenu="requestContextMenu"
     @dblclick="shuffle"
     @dragstart="onDragStart"
   >
+    <template #thumbnail>
+      <CardThumbnail :entity="artist" @toggle-favorite="toggleFavorite" />
+    </template>
+
     <template #name>
-      <a :href="url('artists.show', { id: artist.id })" class="font-medium" data-testid="name">
+      <a :href="url('artists.show', { id: artist.id })" :title="artist.name" class="font-medium" data-testid="name">
         <ExternalMark v-if="artist.is_external" class="mr-1" />
         {{ artist.name }}
-
-        <FavoriteButton v-if="artist.favorite" :favorite="artist.favorite" class="ml-1" @toggle="toggleFavorite" />
       </a>
     </template>
     <template #meta>
-      <a :title="`Shuffle all songs by ${artist.name}`" role="button" @click.prevent="shuffle">
-        Shuffle
-      </a>
-      <a v-if="allowDownload" :title="`Download all songs by ${artist.name}`" role="button" @click.prevent="download">
-        Download
-      </a>
+      <LinkButton @click.prevent="shuffle"> Shuffle </LinkButton>
+      <MoreActionsButton @click="requestContextMenu" />
     </template>
   </BaseCard>
 </template>
 
 <script lang="ts" setup>
-import { computed, toRef, toRefs } from 'vue'
+import { computed, toRefs } from 'vue'
 import { defineAsyncComponent } from '@/utils/helpers'
 import { artistStore } from '@/stores/artistStore'
-import { commonStore } from '@/stores/commonStore'
 import { playableStore } from '@/stores/playableStore'
-import { downloadService } from '@/services/downloadService'
 import { useDraggable } from '@/composables/useDragAndDrop'
 import { useRouter } from '@/composables/useRouter'
-import { playback } from '@/services/playbackManager'
 import { useContextMenu } from '@/composables/useContextMenu'
+import { usePlayCollection } from '@/composables/usePlayCollection'
 
 import BaseCard from '@/components/ui/album-artist/AlbumOrArtistCard.vue'
+import CardThumbnail from '@/components/ui/album-artist/AlbumOrArtistCardThumbnail.vue'
 import ExternalMark from '@/components/ui/ExternalMark.vue'
-import FavoriteButton from '@/components/ui/FavoriteButton.vue'
+import MoreActionsButton from '@/components/ui/album-artist/AlbumOrArtistCardMoreActionsButton.vue'
+import LinkButton from '@/components/ui/form/LinkButton.vue'
 
-const props = withDefaults(defineProps<{ artist: Artist, layout?: CardLayout }>(), { layout: 'full' })
+const props = defineProps<{ artist: Artist }>()
 
 const ContextMenu = defineAsyncComponent(() => import('@/components/artist/ArtistContextMenu.vue'))
 
-const { go, url } = useRouter()
+const { url } = useRouter()
 const { startDragging } = useDraggable('artist')
 const { openContextMenu } = useContextMenu()
+const { playCollection } = usePlayCollection()
 
-const { artist, layout } = toRefs(props)
-
-// We're not checking for supports_batch_downloading here, as the number of songs by the artist is not yet known.
-const allowDownload = toRef(commonStore.state, 'allows_download')
+const { artist } = toRefs(props)
 
 const showing = computed(() => artistStore.isStandard(artist.value))
 
-const shuffle = async () => {
-  playback().queueAndPlay(await playableStore.fetchSongsForArtist(artist.value), true /* shuffled */)
-  go(url('queue'))
-}
+const shuffle = () =>
+  playCollection(() => playableStore.fetchSongsForArtist(artist.value), {
+    shuffle: true,
+    emptyMessage: 'The artist has no songs.',
+  })
 
 const toggleFavorite = () => artistStore.toggleFavorite(artist.value)
 
-const download = () => downloadService.fromArtist(artist.value)
 const onDragStart = (event: DragEvent) => startDragging(event, artist.value)
 
-const requestContextMenu = (event: MouseEvent) => openContextMenu<'ARTIST'>(ContextMenu, event, {
-  artist: artist.value,
-})
+const requestContextMenu = (event: MouseEvent) =>
+  openContextMenu<'ARTIST'>(ContextMenu, event, {
+    artist: artist.value,
+  })
 </script>

@@ -5,37 +5,47 @@
     class="song-info px-6 py-0 flex items-center content-start w-[84px] md:w-[420px] gap-5"
     @dragstart="onDragStart"
   >
-    <span class="album-thumb block h-[55%] md:h-3/4 aspect-square rounded-full bg-cover" />
+    <button
+      v-koel-tooltip="playable ? 'Scroll to currently playing' : undefined"
+      :disabled="!playable"
+      aria-label="Scroll to currently playing"
+      class="album-thumb block h-[55%] md:h-3/4 aspect-square rounded-full bg-cover disabled:cursor-default"
+      type="button"
+      @click="scrollToCurrentInQueue"
+    />
     <div v-if="playable" class="meta overflow-hidden hidden md:block">
-      <h3 class="title text-ellipsis overflow-hidden whitespace-nowrap">{{ playable.title }}</h3>
-      <a
-        :href="artistOrPodcastUri"
-        class="artist text-ellipsis overflow-hidden whitespace-nowrap block text-[0.9rem] text-k-text-secondary"
-      >
-        {{ artistOrPodcastName }}
+      <h3 class="title overflow-hidden whitespace-nowrap">
+        <MarqueeText :text="playable.title" />
+      </h3>
+      <a :href="artistOrPodcastUri" class="artist overflow-hidden whitespace-nowrap block text-[0.9rem]">
+        <MarqueeText :text="artistOrPodcastName" />
       </a>
     </div>
   </div>
 </template>
 
 <script lang="ts" setup>
+import isMobile from 'ismobilejs'
 import type { Ref } from 'vue'
 import { computed, ref } from 'vue'
-import defaultCover from '@/../img/covers/default.svg'
 import { getPlayableProp, requireInjection, use } from '@/utils/helpers'
 import { isSong } from '@/utils/typeGuards'
-import { CurrentStreamableKey } from '@/symbols'
+import { CurrentStreamableKey } from '@/config/symbols'
 import { useDraggable } from '@/composables/useDragAndDrop'
 import { useRouter } from '@/composables/useRouter'
+import { useBranding } from '@/composables/useBranding'
+import { cache } from '@/services/cache'
+
+import MarqueeText from '@/components/ui/MarqueeText.vue'
 
 const { startDragging } = useDraggable('playables')
-const { url } = useRouter()
+const { go, url } = useRouter()
+const { cover: defaultCover } = useBranding()
 
 const playable = requireInjection<Ref<Playable | undefined>>(CurrentStreamableKey, ref())
 
-const cover = computed(() => playable.value
-  ? getPlayableProp(playable.value, 'album_cover', 'episode_image')
-  : defaultCover,
+const cover = computed(() =>
+  playable.value ? getPlayableProp(playable.value, 'album_small_cover', 'episode_image') : defaultCover,
 )
 
 const artistOrPodcastUri = computed(() => {
@@ -48,18 +58,27 @@ const artistOrPodcastUri = computed(() => {
     : url('podcasts.show', { id: playable.value?.podcast_id })
 })
 
-const artistOrPodcastName = computed(() => playable.value
-  ? getPlayableProp(playable.value, 'artist_name', 'podcast_title')
-  : '',
+const artistOrPodcastName = computed(() =>
+  playable.value ? getPlayableProp(playable.value, 'artist_name', 'podcast_title') : '',
 )
 
 const coverBackgroundImage = computed(() => `url(${cover.value ?? defaultCover})`)
-const draggable = computed(() => Boolean(playable.value))
+const draggable = computed(() => Boolean(playable.value) && !isMobile.any)
 
 const onDragStart = (event: DragEvent) => use(playable.value, p => startDragging(event, [p]))
+
+const scrollToCurrentInQueue = () => {
+  if (!playable.value) {
+    return
+  }
+
+  cache.set('scroll-to-current-in-queue', true)
+  go(url('queue'))
+}
 </script>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
 .song-info {
   :fullscreen & {
     @apply pl-0;
@@ -88,14 +107,7 @@ const onDragStart = (event: DragEvent) => use(playable.value, p => startDragging
   }
 
   &.playing .album-thumb {
-    @apply motion-reduce:animate-none;
-    animation: spin 30s linear infinite;
-  }
-}
-
-@keyframes spin {
-  100% {
-    transform: rotate(360deg);
+    @apply motion-reduce:animate-none animate-vinyl-spin;
   }
 }
 </style>

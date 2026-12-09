@@ -2,10 +2,12 @@
 
 namespace App\Services\Streamer\Adapters;
 
+use App\Http\Responses\StreamedFileResponse;
 use App\Models\Song;
 use App\Services\Streamer\Adapters\Concerns\StreamsLocalPath;
 use App\Services\Transcoding\TranscodeStrategyFactory;
 use App\Values\RequestedStreamingConfig;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Response;
 use Illuminate\Support\Str;
 
@@ -13,12 +15,12 @@ class TranscodingStreamerAdapter implements StreamerAdapter
 {
     use StreamsLocalPath;
 
-    public function stream(Song $song, ?RequestedStreamingConfig $config = null) // @phpcs:ignore
+    public function stream(Song $song, ?RequestedStreamingConfig $config = null): StreamedFileResponse|RedirectResponse
     {
         abort_unless(
             is_executable(config('koel.streaming.ffmpeg_path')),
             Response::HTTP_INTERNAL_SERVER_ERROR,
-            'ffmpeg not found or not executable.'
+            'ffmpeg not found or not executable.',
         );
 
         $bitRate = $config?->bitRate ?: config('koel.streaming.bitrate');
@@ -29,6 +31,6 @@ class TranscodingStreamerAdapter implements StreamerAdapter
             return response()->redirectTo($transcodePath);
         }
 
-        $this->streamLocalPath($transcodePath);
+        return self::streamLocalPath($transcodePath);
     }
 }

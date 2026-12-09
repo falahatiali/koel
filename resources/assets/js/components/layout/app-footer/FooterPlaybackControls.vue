@@ -8,15 +8,16 @@
         @toggle="toggleFavorite"
       />
 
-      <button v-else type="button" /> <!-- a placeholder to maintain the asymmetric layout -->
+      <button v-else type="button" />
+      <!-- a placeholder to maintain the asymmetric layout -->
 
       <FooterBtn
         :class="isRadio && 'pointer-events-none opacity-30 cursor-not-allowed'"
         class="text-2xl"
-        title="Play previous in queue"
         @click.prevent="playPrev"
       >
         <Icon :icon="faStepBackward" />
+        <span class="sr-only">Play previous in queue</span>
       </FooterBtn>
 
       <PlayButton />
@@ -24,10 +25,10 @@
       <FooterBtn
         :class="isRadio && 'pointer-events-none opacity-30 cursor-not-allowed'"
         class="text-2xl"
-        title="Play next in queue"
         @click.prevent="playNext"
       >
         <Icon :icon="faStepForward" />
+        <span class="sr-only">Play next in queue</span>
       </FooterBtn>
 
       <RepeatModeSwitch :class="isRadio && 'pointer-events-none opacity-30 cursor-not-allowed'" class="text-base" />
@@ -39,7 +40,7 @@
 import { faStepBackward, faStepForward } from '@fortawesome/free-solid-svg-icons'
 import { computed, ref } from 'vue'
 import { requireInjection } from '@/utils/helpers'
-import { CurrentStreamableKey } from '@/symbols'
+import { CurrentStreamableKey } from '@/config/symbols'
 import { playableStore } from '@/stores/playableStore'
 import { playback } from '@/services/playbackManager'
 import { radioStationStore } from '@/stores/radioStationStore'
@@ -53,8 +54,8 @@ const streamable = requireInjection(CurrentStreamableKey, ref())
 
 const isRadio = computed(() => streamable.value?.type === 'radio-stations')
 
-const playPrev = async () => isRadio.value || await playback().playPrev()
-const playNext = async () => isRadio.value || await playback().playNext()
+const playPrev = async () => isRadio.value || (await playback().playPrev())
+const playNext = async () => isRadio.value || (await playback().playNext())
 
 const toggleFavorite = () => {
   if (isRadio.value) {
@@ -66,6 +67,7 @@ const toggleFavorite = () => {
 </script>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
 :fullscreen .playback-controls {
   @apply scale-125;
 }

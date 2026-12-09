@@ -2,8 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Organization;
 use App\Models\Song;
-use App\Services\YouTubeService;
+use App\Services\Integrations\YouTubeService;
 use Mockery;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\Test;
@@ -23,14 +24,14 @@ class YouTubeTest extends TestCase
     #[Test]
     public function searchYouTubeVideos(): void
     {
-        /** @var Song $song */
-        $song = Song::factory()->create();
+        $song = Song::factory()->createOne();
 
-        $this->youTubeService
-            ->expects('searchVideosRelatedToSong')
-            ->with(Mockery::on(static fn (Song $retrievedSong) => $song->is($retrievedSong)), 'foo');
+        $this->youTubeService->expects('searchVideosRelatedToSong')->with(
+            Mockery::on($song->is(...)),
+            Mockery::on(Organization::default()->is(...)),
+            'foo',
+        );
 
-        $this->getAs("/api/youtube/search/song/{$song->id}?pageToken=foo")
-            ->assertOk();
+        $this->getAs("/api/youtube/search/song/{$song->id}?pageToken=foo")->assertOk();
     }
 }

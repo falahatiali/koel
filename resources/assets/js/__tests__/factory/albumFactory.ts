@@ -8,10 +8,17 @@ export default (): Album => {
     id: faker.string.ulid(),
     name: faker.lorem.sentence(),
     cover: faker.image.url(),
+    small_cover: faker.image.url(),
     created_at: faker.date.past().toISOString(),
+    mbid: faker.string.uuid(),
     year: faker.date.past().getFullYear(),
     is_external: false,
     favorite: faker.datatype.boolean(),
+    rating: faker.number.int({ min: 0, max: 5 }),
+    length: faker.number.int({ min: 60, max: 7200 }),
+    permissions: {
+      edit: faker.datatype.boolean(),
+    },
   }
 }
 

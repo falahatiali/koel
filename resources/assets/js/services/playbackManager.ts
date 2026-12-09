@@ -3,6 +3,7 @@ import { playbackService as queuePlayback } from '@/services/QueuePlaybackServic
 import type { RadioPlaybackService } from '@/services/RadioPlaybackService'
 import { playbackService as radioPlayback } from '@/services/RadioPlaybackService'
 import type { BasePlaybackService } from '@/services/BasePlaybackService'
+import { crossfadeService } from '@/services/crossfadeService'
 
 const playbackServiceMap: Record<string, BasePlaybackService> = {
   queue: queuePlayback,
@@ -10,26 +11,26 @@ const playbackServiceMap: Record<string, BasePlaybackService> = {
 }
 
 export const playbackManager = {
-  _currentService: null as BasePlaybackService | null,
+  currentService: null as BasePlaybackService | null,
 
-  usePlayback (type: keyof typeof playbackServiceMap, plyrWrapper?: HTMLElement) {
+  usePlayback(type: keyof typeof playbackServiceMap, mediaElement?: HTMLMediaElement) {
     for (const key in playbackServiceMap) {
       if (key !== type) {
         playbackServiceMap[key].deactivate()
       }
     }
 
-    this._currentService = playbackServiceMap[type]
+    this.currentService = playbackServiceMap[type]
 
-    return playbackServiceMap[type].activate(plyrWrapper ?? document.querySelector('.plyr-wrapper') as HTMLElement)
+    return playbackServiceMap[type].activate(mediaElement ?? document.querySelector<HTMLMediaElement>('#audio-player')!)
   },
 
-  useQueuePlayback (plyrWrapper?: HTMLElement) {
-    return this.usePlayback('queue', plyrWrapper)
+  useQueuePlayback(mediaElement?: HTMLMediaElement) {
+    return this.usePlayback('queue', mediaElement)
   },
 
-  useRadioPlayback (plyrWrapper?: HTMLElement) {
-    return this.usePlayback('radio', plyrWrapper)
+  useRadioPlayback(mediaElement?: HTMLMediaElement) {
+    return this.usePlayback('radio', mediaElement)
   },
 }
 
@@ -39,18 +40,27 @@ interface PlaybackTypeMap {
   current: BasePlaybackService | null
 }
 
-export function playback<
-  T extends keyof PlaybackTypeMap = 'queue',
-> (type?: T, plyrWrapper?: HTMLElement): PlaybackTypeMap[T] {
+export function playback<T extends keyof PlaybackTypeMap = 'queue'>(
+  type?: T,
+  mediaElement?: HTMLMediaElement,
+): PlaybackTypeMap[T] {
   const actualType = (type ?? 'queue') as keyof PlaybackTypeMap
 
   if (actualType === 'queue') {
-    return playbackManager.useQueuePlayback(plyrWrapper) as PlaybackTypeMap[T]
+    return playbackManager.useQueuePlayback(mediaElement) as PlaybackTypeMap[T]
   } else if (actualType === 'radio') {
-    return playbackManager.useRadioPlayback(plyrWrapper) as PlaybackTypeMap[T]
+    return playbackManager.useRadioPlayback(mediaElement) as PlaybackTypeMap[T]
   } else if (actualType === 'current') {
-    return playbackManager._currentService as PlaybackTypeMap[T]
+    return playbackManager.currentService as PlaybackTypeMap[T]
   }
 
   throw new Error(`Unknown playback type: ${type}`)
+}
+
+export const getActiveMedia = (): HTMLMediaElement | null => {
+  if (crossfadeService.active && crossfadeService.state) {
+    return crossfadeService.state.incomingAudio
+  }
+
+  return playback('current')?.media ?? null
 }

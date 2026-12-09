@@ -1,7 +1,11 @@
+---
+description: Setting up SFTP, Amazon S3, DigitalOcean Spaces, Cloudflare R2, Dropbox, and WebDAV (NextCloud, Owncloud) as Koel storage drivers.
+---
+
 # Cloud Storage Support
 
 In addition to storing your music on the same server as Koel’s installation via the `local` storage drivers,
-Koel Plus offers several different file storage options, including SFTP, Amazon S3, S3-compatible services, Dropbox, and likely more in the future.
+Koel Plus offers several different file storage options, including SFTP, Amazon S3, S3-compatible services, Dropbox, WebDAV, and likely more in the future.
 This page will guide you through the process of setting up these storage options.
 
 :::warning Warning
@@ -12,6 +16,16 @@ Though possible, changing storage drivers _after_ you've already stored files is
 The screenshots and instructions on this page may not be 100% up-to-date as 3rd-party services' UI may change.
 The general idea, however, should remain the same.
 :::
+
+## Local Storage
+
+The default storage driver stores media files on the same server Koel is installed on. Most installations are configured this way automatically by `koel:init`, but you can re-run the setup at any time:
+
+```bash
+php artisan koel:storage:local
+```
+
+You'll be prompted for the absolute path to your media files (the path must already exist and be readable and writable by the web server user). Koel saves the path to its settings, writes `STORAGE_DRIVER=local` to your `.env`, and then offers to run `koel:scan` so the directory is indexed right away.
 
 ## SFTP
 
@@ -43,6 +57,18 @@ After reloading, Koel will start using SFTP as its storage driver. You can now u
 
 Since Amazon S3 and S3-compatible services share the same API, you can use the same configuration (`AWS_*`) for both.
 Koel has been tested with Amazon S3, [DigitalOcean Spaces](https://www.digitalocean.com/products/spaces), and [Cloudflare R2](https://www.cloudflare.com/developer-platform/r2/), but it should work with any S3-compatible service given the right configuration.
+
+### Interactive setup
+
+From the root folder of your Koel installation, run:
+
+```bash
+php artisan koel:storage:s3
+```
+
+You'll be prompted for the access key ID, secret access key, region, endpoint, and bucket name. Koel writes the values to your `.env` file and uploads a test file to confirm the connection. The secret access key is hidden as you type; leave it blank on a re-run to keep the existing value.
+
+If the test fails, Koel restores your previous `.env` and exits. Fix the credentials and run the command again.
 
 ### Amazon S3
 
@@ -76,6 +102,31 @@ In order to use S3 for streaming, you'll also need to set up a cross-origin reso
     }
 ]
 ```
+
+#### Cleaning up unfinished uploads
+
+While a file is being uploaded, it's kept under the `pending/` prefix of your bucket and moves out once the upload finishes. An upload that never finishes (for example, because the browser tab was closed) stays under `pending/`. To clean those up, add a lifecycle rule that deletes objects under `pending/` after a day. In the AWS console, go to your bucket's Management tab → Create lifecycle rule, or apply this configuration:
+
+```json
+{
+  "Rules": [
+    {
+      "ID": "delete-unfinished-uploads",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "pending/" },
+      "Expiration": { "Days": 1 }
+    }
+  ]
+}
+```
+
+To apply it with the AWS CLI, save it as `lifecycle.json` and run the command below. The command replaces the bucket's existing lifecycle rules, so if your bucket already has some, add them to `lifecycle.json` first. You can list them with `aws s3api get-bucket-lifecycle-configuration --bucket <your-bucket>`.
+
+```bash
+aws s3api put-bucket-lifecycle-configuration --bucket <your-bucket> --lifecycle-configuration file://lifecycle.json
+```
+
+DigitalOcean Spaces accepts the same configuration through its S3-compatible API. On Cloudflare R2, go to your bucket's Settings → Object lifecycle rules → Add rule, set the prefix to `pending/`, and delete objects 1 day after upload.
 
 ### DigitalOcean Spaces
 
@@ -141,6 +192,44 @@ Now when you upload music files to Koel, they'll be stored in your Dropbox app's
 
 :::warning Two-way sync not supported
 Koel does not support two-way sync with Dropbox — at least not yet. This means manual changes made to your Dropbox folder will not be reflected in Koel.
+:::
+
+## WebDAV (NextCloud, Owncloud, …)
+
+Koel Plus can use any WebDAV server as a storage backend, including [NextCloud](https://nextcloud.com/), [Owncloud](https://owncloud.com/), or a plain WebDAV server.
+
+### Interactive setup
+
+From the root folder of your Koel installation, run:
+
+```bash
+php artisan koel:storage:webdav
+```
+
+You'll be prompted for the base URL, username, password, and optional path prefix. Koel writes the values to your `.env` file and uploads a test file to confirm the connection. For NextCloud, the base URL looks like `https://your-nextcloud.example/remote.php/dav/files/<username>/`.
+
+If the test fails, Koel restores your previous `.env` and exits. Fix the credentials and run the command again.
+
+### Manual setup
+
+Alternatively, add the following to your `.env` file:
+
+```dotenv
+STORAGE_DRIVER=webdav
+
+# For NextCloud, the base URL looks like:
+#   https://your-nextcloud.example/remote.php/dav/files/<username>/
+WEBDAV_BASE_URL=
+WEBDAV_USERNAME=
+WEBDAV_PASSWORD=
+
+# Optional path prefix beneath the base URL where Koel stores its media (no leading or trailing slash).
+# For example: Music
+WEBDAV_PATH_PREFIX=
+```
+
+:::warning Use an app password
+For NextCloud, consider creating a dedicated [app password](https://docs.nextcloud.com/server/latest/user_manual/en/session_management.html#managing-devices) instead of using your account password, so you can revoke Koel's access without affecting other clients.
 :::
 
 <script lang="ts" setup>

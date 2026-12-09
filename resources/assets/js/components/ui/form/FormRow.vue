@@ -1,6 +1,6 @@
 <template>
   <div v-if="cols === 1" class="flex flex-col gap-2">
-    <label>
+    <label class="text-k-fg">
       <span v-if="$slots.label" class="block mb-1.5">
         <slot name="label" />
       </span>
@@ -8,7 +8,7 @@
       <slot />
     </label>
 
-    <small v-if="$slots.help" class="text-[.95rem] opacity-70 mt-0.5">
+    <small v-if="$slots.help" class="text-[.95rem] text-k-fg-70 mt-0.5">
       <slot v-if="$slots.help" name="help" />
     </small>
   </div>

@@ -1,26 +1,45 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
+import { assertOpenModal } from '@/__tests__/assertions'
 import factory from '@/__tests__/factory'
 import { MessageToasterStub } from '@/__tests__/stubs'
 import { screen, waitFor } from '@testing-library/vue'
+import { commonStore } from '@/stores/commonStore'
 import { queueStore } from '@/stores/queueStore'
 import { playableStore } from '@/stores/playableStore'
 import { userStore } from '@/stores/userStore'
 import { playbackService } from '@/services/QueuePlaybackService'
-import { eventBus } from '@/utils/eventBus'
 import Router from '@/router'
 import { playlistStore } from '@/stores/playlistStore'
+import EditPlaylistForm from '@/components/playlist/EditPlaylistForm.vue'
+import EditSmartPlaylistForm from '@/components/playlist/smart-playlist/EditSmartPlaylistForm.vue'
+import PlaylistCollaborationModal from '@/components/playlist/PlaylistCollaborationModal.vue'
+import CreateEmbedForm from '@/components/embed/CreateEmbedForm.vue'
+
+const openModalMock = vi.fn()
+
+vi.mock('@/composables/useModal', () => ({
+  useModal: () => ({
+    openModal: openModalMock,
+  }),
+}))
+
 import Component from './PlaylistContextMenu.vue'
 
 describe('playlistContextMenu.vue', () => {
   const h = createHarness({
-    beforeEach: () => queueStore.state.playables = [],
+    beforeEach: () => {
+      queueStore.state.playables = []
+      openModalMock.mockClear()
+    },
   })
 
   const renderComponent = async (playlist: Playlist, user: CurrentUser | null = null) => {
-    user = user || h.factory.states('current')('user', {
-      id: playlist.owner_id,
-    }) as CurrentUser
+    if (!vi.isMockFunction(playableStore.fetchForPlaylist)) {
+      h.mock(playableStore, 'fetchForPlaylist').mockResolvedValue([])
+    }
+
+    user = user || (h.factory('user').state('current').make() as CurrentUser)
 
     userStore.state.current = user
 
@@ -39,47 +58,67 @@ describe('playlistContextMenu.vue', () => {
     }
   }
 
+  const makeEditablePlaylist = (overrides: Partial<Playlist> = {}) =>
+    h.factory('playlist').make({ permissions: { edit: true, delete: false }, ...overrides })
+
+  const makeDeletablePlaylist = (overrides: Partial<Playlist> = {}) =>
+    h.factory('playlist').make({ permissions: { edit: false, delete: true }, ...overrides })
+
   it('edits a standard playlist', async () => {
-    const { playlist } = await renderComponent(h.factory('playlist'))
-    const emitMock = h.mock(eventBus, 'emit')
+    const { playlist } = await renderComponent(makeEditablePlaylist())
 
     await h.user.click(screen.getByText('Edit…'))
 
-    expect(emitMock).toHaveBeenCalledWith('MODAL_SHOW_EDIT_PLAYLIST_FORM', playlist)
+    await assertOpenModal(openModalMock, EditPlaylistForm, { playlist })
   })
 
   it('edits a smart playlist', async () => {
-    const { playlist } = await renderComponent(factory.states('smart')('playlist'))
-    const emitMock = h.mock(eventBus, 'emit')
+    const { playlist } = await renderComponent(
+      factory('playlist')
+        .state('smart')
+        .make({ permissions: { edit: true, delete: false } }),
+    )
 
     await h.user.click(screen.getByText('Edit…'))
 
-    expect(emitMock).toHaveBeenCalledWith('MODAL_SHOW_EDIT_PLAYLIST_FORM', playlist)
+    await assertOpenModal(openModalMock, EditSmartPlaylistForm, { playlist })
   })
 
   it('deletes a playlist', async () => {
     const deleteMock = h.mock(playlistStore, 'delete')
-    const { playlist } = await renderComponent(h.factory('playlist'))
+    const { playlist } = await renderComponent(makeDeletablePlaylist())
 
     await h.user.click(screen.getByText('Delete'))
 
     expect(deleteMock).toHaveBeenCalledWith(playlist)
   })
 
+  it('hides Edit when only delete is permitted', async () => {
+    await renderComponent(makeDeletablePlaylist())
+
+    expect(screen.queryByText('Edit…')).toBeNull()
+  })
+
+  it('hides Delete when only edit is permitted', async () => {
+    await renderComponent(makeEditablePlaylist())
+
+    expect(screen.queryByText('Delete')).toBeNull()
+  })
+
   it('plays', async () => {
     h.createAudioPlayer()
 
-    const songs = h.factory('song', 3)
+    const songs = h.factory('song').make(3)
     const fetchMock = h.mock(playableStore, 'fetchForPlaylist').mockResolvedValue(songs)
     const queueMock = h.mock(playbackService, 'queueAndPlay')
     const goMock = h.mock(Router, 'go')
-    const { playlist } = await renderComponent(h.factory('playlist'))
+    const { playlist } = await renderComponent(h.factory('playlist').make())
 
     await h.user.click(screen.getByText('Play'))
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(playlist)
-      expect(queueMock).toHaveBeenCalledWith(songs)
+      expect(queueMock).toHaveBeenCalledWith(songs, false)
       expect(goMock).toHaveBeenCalledWith('/#/queue')
     })
   })
@@ -92,7 +131,7 @@ describe('playlistContextMenu.vue', () => {
     const goMock = h.mock(Router, 'go')
     const warnMock = h.mock(MessageToasterStub.value, 'warning')
 
-    const { playlist } = await renderComponent(h.factory('playlist'))
+    const { playlist } = await renderComponent(h.factory('playlist').make())
 
     await h.user.click(screen.getByText('Play'))
 
@@ -107,11 +146,11 @@ describe('playlistContextMenu.vue', () => {
   it('shuffles', async () => {
     h.createAudioPlayer()
 
-    const songs = h.factory('song', 3)
+    const songs = h.factory('song').make(3)
     const fetchMock = h.mock(playableStore, 'fetchForPlaylist').mockResolvedValue(songs)
     const queueMock = h.mock(playbackService, 'queueAndPlay')
     const goMock = h.mock(Router, 'go')
-    const { playlist } = await renderComponent(h.factory('playlist'))
+    const { playlist } = await renderComponent(h.factory('playlist').make())
 
     await h.user.click(screen.getByText('Shuffle'))
 
@@ -130,7 +169,7 @@ describe('playlistContextMenu.vue', () => {
     const goMock = h.mock(Router, 'go')
     const warnMock = h.mock(MessageToasterStub.value, 'warning')
 
-    const { playlist } = await renderComponent(h.factory('playlist'))
+    const { playlist } = await renderComponent(h.factory('playlist').make())
 
     await h.user.click(screen.getByText('Shuffle'))
 
@@ -145,11 +184,11 @@ describe('playlistContextMenu.vue', () => {
   it('queues', async () => {
     h.createAudioPlayer()
 
-    const songs = h.factory('song', 3)
+    const songs = h.factory('song').make(3)
     const fetchMock = h.mock(playableStore, 'fetchForPlaylist').mockResolvedValue(songs)
     const queueMock = h.mock(queueStore, 'queueAfterCurrent')
     const toastMock = h.mock(MessageToasterStub.value, 'success')
-    const { playlist } = await renderComponent(h.factory('playlist'))
+    const { playlist } = await renderComponent(h.factory('playlist').make())
 
     await h.user.click(screen.getByText('Add to Queue'))
 
@@ -161,26 +200,33 @@ describe('playlistContextMenu.vue', () => {
   })
 
   it('does not have an option to edit or delete if the playlist is not owned by the current user', async () => {
-    await renderComponent(h.factory('playlist'), h.factory.states('current')('user') as CurrentUser)
+    const playlist = h.factory('playlist').make({ permissions: { edit: false, delete: false } })
+    await renderComponent(playlist, h.factory('user').state('current').make() as CurrentUser)
 
     expect(screen.queryByText('Edit…')).toBeNull()
     expect(screen.queryByText('Delete')).toBeNull()
   })
 
-  it('opens collaboration form', async () => await h.withPlusEdition(async () => {
-    const { playlist } = await renderComponent(h.factory('playlist'))
-    const emitMock = h.mock(eventBus, 'emit')
+  it('opens collaboration form', async () =>
+    await h.withPlusEdition(async () => {
+      const { playlist } = await renderComponent(h.factory('playlist').make())
 
-    await h.user.click(screen.getByText('Collaborate…'))
+      await h.user.click(screen.getByText('Collaborate…'))
 
-    expect(emitMock).toHaveBeenCalledWith('MODAL_SHOW_PLAYLIST_COLLABORATION', playlist)
-  }))
+      await assertOpenModal(openModalMock, PlaylistCollaborationModal, { playlist })
+    }))
 
   it('requests the embed form', async () => {
-    const { playlist } = await renderComponent(h.factory('playlist'))
-    const emitMock = h.mock(eventBus, 'emit')
+    const { playlist } = await renderComponent(h.factory('playlist').make())
     await h.user.click(screen.getByText('Embed…'))
 
-    expect(emitMock).toHaveBeenCalledWith('MODAL_SHOW_CREATE_EMBED_FORM', playlist)
+    await assertOpenModal(openModalMock, CreateEmbedForm, { embeddable: playlist })
+  })
+
+  it('does not have an option to embed when embedding is disabled', async () => {
+    commonStore.state.allows_embedding = false
+    await renderComponent(h.factory('playlist').make())
+
+    expect(screen.queryByText('Embed…')).toBeNull()
   })
 })

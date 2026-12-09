@@ -12,8 +12,8 @@ final readonly class RadioStationCreateData implements Arrayable
         public string $description,
         public ?string $logo,
         public bool $isPublic,
-    ) {
-    }
+        public ?string $homepageUrl,
+    ) {}
 
     public static function make(
         string $url,
@@ -21,6 +21,7 @@ final readonly class RadioStationCreateData implements Arrayable
         string $description,
         ?string $logo = null,
         bool $isPublic = false,
+        ?string $homepageUrl = null,
     ): self {
         return new self(
             url: $url,
@@ -28,6 +29,7 @@ final readonly class RadioStationCreateData implements Arrayable
             description: $description,
             logo: $logo,
             isPublic: $isPublic,
+            homepageUrl: $homepageUrl,
         );
     }
 
@@ -40,6 +42,7 @@ final readonly class RadioStationCreateData implements Arrayable
             'logo' => $this->logo,
             'description' => $this->description,
             'is_public' => $this->isPublic,
+            'homepage_url' => $this->homepageUrl,
         ];
     }
 }

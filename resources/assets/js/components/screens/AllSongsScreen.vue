@@ -1,7 +1,7 @@
 <template>
   <ScreenBase>
     <template #header>
-      <ScreenHeader :disabled="loading" :layout="songs.length ? headerLayout : 'collapsed'">
+      <ScreenHeader :disabled="loading" :layout="songs.length ? 'expanded' : 'collapsed'">
         All Songs
 
         <template #thumbnail>
@@ -20,20 +20,20 @@
               :config
               @play-all="playAll"
               @play-selected="playSelected"
+              @refresh="refetchFromStart"
             />
           </div>
         </template>
       </ScreenHeader>
     </template>
 
-    <SongListSkeleton v-if="showSkeletons" class="-m-6" />
+    <SongListSkeleton v-if="showSkeletons" class="-m-6" role="status" aria-busy="true" aria-label="Loading" />
     <template v-else>
       <SongList
         v-if="songs?.length > 0"
         ref="songList"
         class="-m-6"
         @sort="sort"
-        @swipe="onSwipe"
         @press:enter="onPressEnter"
         @scrolled-to-end="fetchSongs"
       />
@@ -42,6 +42,7 @@
           <Icon :icon="faVolumeOff" />
         </template>
         Your library is empty.
+        <LinkButton v-if="totalSongCount" variant="highlight" @click.prevent="refetchFromStart">Reload</LinkButton>
       </ScreenEmptyState>
     </template>
   </ScreenBase>
@@ -58,12 +59,15 @@ import { useRouter } from '@/composables/useRouter'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import { usePlayableList } from '@/composables/usePlayableList'
 import { usePlayableListControls } from '@/composables/usePlayableListControls'
+import { usePersistedSort } from '@/composables/usePersistedSort'
 import { playback } from '@/services/playbackManager'
+import { eventBus } from '@/utils/eventBus'
 
 import ScreenHeader from '@/components/ui/ScreenHeader.vue'
 import SongListSkeleton from '@/components/playable/playable-list/PlayableListSkeleton.vue'
 import ScreenEmptyState from '@/components/ui/ScreenEmptyState.vue'
 import ScreenBase from '@/components/screens/ScreenBase.vue'
+import LinkButton from '@/components/ui/form/LinkButton.vue'
 
 const totalSongCount = toRef(commonStore.state, 'song_count')
 const totalDuration = computed(() => secondsToHumanReadable(commonStore.state.song_length))
@@ -71,51 +75,72 @@ const totalDuration = computed(() => secondsToHumanReadable(commonStore.state.so
 const {
   PlayableList: SongList,
   ThumbnailStack,
-  headerLayout,
   thumbnails,
   playables: songs,
   playableList: songList,
+  selectedPlayables,
   onPressEnter,
   playSelected,
-  onSwipe,
-} = usePlayableList(toRef(playableStore.state, 'playables'), { type: 'Songs' }, { filterable: false, sortable: true })
+  sort: composableSort,
+} = usePlayableList(
+  toRef(playableStore.state, 'playables'),
+  { type: 'Songs' },
+  { filterable: false, sortable: true, sortedOnServer: true },
+)
 
 const { PlayableListControls: SongListControls, config } = usePlayableListControls('Songs')
-const { go, url } = useRouter()
+const { go, url, onScreenActivated } = useRouter()
+const { getSavedSort, saveSort } = usePersistedSort('all-songs', 'title')
 
 const loading = ref(false)
-let sortField: MaybeArray<PlayableListSortField> = 'title' // @todo get from query string
-let sortOrder: SortOrder = 'asc'
+let { sortField, sortOrder } = getSavedSort()
 
-const page = ref<number | null>(1)
-const moreSongsAvailable = computed(() => page.value !== null)
+const cursor = ref<string | null>('')
+const moreSongsAvailable = computed(() => cursor.value !== null)
 const showSkeletons = computed(() => loading.value && songs.value.length === 0)
+
+let listVersion = 0
+let listOutdated = false
 
 const fetchSongs = async () => {
   if (!moreSongsAvailable.value || loading.value) {
     return
   }
 
+  const requestedListVersion = listVersion
   loading.value = true
 
   try {
-    page.value = await playableStore.paginateSongs({
+    cursor.value = await playableStore.paginateSongs({
       sort: sortField,
       order: sortOrder,
-      page: page.value!,
+      cursor: cursor.value,
     })
   } catch (error: any) {
     useErrorHandler().handleHttpError(error)
   } finally {
     loading.value = false
   }
+
+  if (requestedListVersion !== listVersion) {
+    await refetchFromStart()
+  }
+}
+
+const refetchFromStart = async () => {
+  listVersion++
+  cursor.value = ''
+  playableStore.state.playables = []
+  selectedPlayables.value = []
+
+  await fetchSongs()
 }
 
 const playAll = async (shuffle: boolean) => {
   if (shuffle) {
     await queueStore.fetchRandom()
   } else {
-    await queueStore.fetchInOrder(sortField, sortOrder)
+    await queueStore.fetchInOrder(Array.isArray(sortField) ? sortField[0] : sortField, sortOrder)
   }
 
   go(url('queue'))
@@ -123,18 +148,35 @@ const playAll = async (shuffle: boolean) => {
 }
 
 const sort = async (field: MaybeArray<PlayableListSortField>, order: SortOrder) => {
-  page.value = 1
-  playableStore.state.playables = []
   sortField = field
   sortOrder = order
 
-  await fetchSongs()
+  saveSort(field, order)
+
+  await refetchFromStart()
 }
 
-onMounted(async () => await fetchSongs())
+onMounted(async () => {
+  composableSort(sortField, sortOrder)
+  await fetchSongs()
+})
+
+eventBus.on('SONG_UPLOADED', () => {
+  listOutdated = true
+})
+
+onScreenActivated('Songs', async () => {
+  if (!listOutdated) {
+    return
+  }
+
+  listOutdated = false
+  await refetchFromStart()
+})
 </script>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
 .collapsed .controls {
   @apply w-auto;
 }

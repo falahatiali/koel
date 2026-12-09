@@ -3,7 +3,7 @@
 namespace App\Http\Integrations\Spotify;
 
 use App\Exceptions\SpotifyIntegrationDisabledException;
-use App\Services\SpotifyService;
+use App\Services\Integrations\SpotifyService;
 use Illuminate\Cache\Repository as Cache;
 use SpotifyWebAPI\Session;
 use SpotifyWebAPI\SpotifyWebAPI;
@@ -13,16 +13,16 @@ use SpotifyWebAPI\SpotifyWebAPI;
  */
 class SpotifyClient
 {
-    public const ACCESS_TOKEN_CACHE_KEY = 'spotify.access_token';
+    public const string ACCESS_TOKEN_CACHE_KEY = 'spotify.access_token';
 
     public function __construct(
         public SpotifyWebAPI $wrapped,
         private readonly ?Session $session,
-        private readonly Cache $cache
+        private readonly Cache $cache,
     ) {
         if (SpotifyService::enabled()) {
             $this->wrapped->setOptions(['return_assoc' => true]);
-            rescue(fn () => $this->setAccessToken());
+            rescue($this->setAccessToken(...));
         }
     }
 

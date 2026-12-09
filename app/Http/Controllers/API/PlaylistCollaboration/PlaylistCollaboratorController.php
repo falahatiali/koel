@@ -9,7 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\API\PlaylistCollaboration\PlaylistCollaboratorDestroyRequest;
 use App\Models\Playlist;
 use App\Repositories\UserRepository;
-use App\Services\PlaylistCollaborationService;
+use App\Services\Playlist\PlaylistCollaborationService;
 use Illuminate\Http\Response;
 
 #[RequiresPlus]
@@ -17,9 +17,8 @@ class PlaylistCollaboratorController extends Controller
 {
     public function __construct(
         private readonly PlaylistCollaborationService $service,
-        private readonly UserRepository $userRepository
-    ) {
-    }
+        private readonly UserRepository $userRepository,
+    ) {}
 
     public function index(Playlist $playlist)
     {

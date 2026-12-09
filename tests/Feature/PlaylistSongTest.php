@@ -15,9 +15,10 @@ class PlaylistSongTest extends TestCase
     public function getNormalPlaylist(): void
     {
         $playlist = create_playlist();
-        $playlist->addPlayables(Song::factory(5)->create());
+        $playlist->addPlayables(Song::factory()->createMany(5));
 
-        $this->getAs("api/playlists/{$playlist->id}/songs", $playlist->owner)
+        $this
+            ->getAs("api/playlists/{$playlist->id}/songs", $playlist->owner)
             ->assertSuccessful()
             ->assertJsonStructure([0 => SongResource::JSON_STRUCTURE]);
     }
@@ -25,7 +26,7 @@ class PlaylistSongTest extends TestCase
     #[Test]
     public function getSmartPlaylist(): void
     {
-        Song::factory()->create(['title' => 'A foo song']);
+        Song::factory()->createOne(['title' => 'A foo song']);
 
         $playlist = create_playlist([
             'rules' => [
@@ -43,28 +44,31 @@ class PlaylistSongTest extends TestCase
             ],
         ]);
 
-        $this->getAs("api/playlists/{$playlist->id}/songs", $playlist->owner)
-            ->assertJsonStructure([0 => SongResource::JSON_STRUCTURE]);
+        $this->getAs("api/playlists/{$playlist->id}/songs", $playlist->owner)->assertJsonStructure([
+            0 => SongResource::JSON_STRUCTURE,
+        ]);
     }
 
     #[Test]
     public function nonOwnerCannotAccessPlaylist(): void
     {
         $playlist = create_playlist();
-        $playlist->addPlayables(Song::factory(5)->create());
+        $playlist->addPlayables(Song::factory()->createMany(5));
 
-        $this->getAs("api/playlists/{$playlist->id}/songs")
-            ->assertForbidden();
+        $this->getAs("api/playlists/{$playlist->id}/songs")->assertForbidden();
     }
 
     #[Test]
     public function addSongsToPlaylist(): void
     {
         $playlist = create_playlist();
-        $songs = Song::factory(2)->create();
+        $songs = Song::factory()->createMany(2);
 
-        $this->postAs("api/playlists/{$playlist->id}/songs", ['songs' => $songs->modelKeys()], $playlist->owner)
-            ->assertSuccessful();
+        $this->postAs(
+            "api/playlists/{$playlist->id}/songs",
+            ['songs' => $songs->modelKeys()],
+            $playlist->owner,
+        )->assertSuccessful();
 
         self::assertEqualsCanonicalizing($songs->modelKeys(), $playlist->playables->modelKeys());
     }
@@ -73,8 +77,8 @@ class PlaylistSongTest extends TestCase
     public function removeSongsFromPlaylist(): void
     {
         $playlist = create_playlist();
-        $toRemainSongs = Song::factory(5)->create();
-        $toBeRemovedSongs = Song::factory(2)->create();
+        $toRemainSongs = Song::factory()->createMany(5);
+        $toBeRemovedSongs = Song::factory()->createMany(2);
 
         $playlist->addPlayables($toRemainSongs->merge($toBeRemovedSongs));
 
@@ -83,9 +87,8 @@ class PlaylistSongTest extends TestCase
         $this->deleteAs(
             "api/playlists/{$playlist->id}/songs",
             ['songs' => $toBeRemovedSongs->modelKeys()],
-            $playlist->owner
-        )
-            ->assertNoContent();
+            $playlist->owner,
+        )->assertNoContent();
 
         $playlist->refresh();
 
@@ -96,15 +99,11 @@ class PlaylistSongTest extends TestCase
     public function nonOwnerCannotModifyPlaylist(): void
     {
         $playlist = create_playlist();
+        $song = Song::factory()->createOne();
 
-        /** @var Song $song */
-        $song = Song::factory()->create();
+        $this->postAs("api/playlists/{$playlist->id}/songs", ['songs' => [$song->id]])->assertForbidden();
 
-        $this->postAs("api/playlists/{$playlist->id}/songs", ['songs' => [$song->id]])
-            ->assertForbidden();
-
-        $this->deleteAs("api/playlists/{$playlist->id}/songs", ['songs' => [$song->id]])
-            ->assertForbidden();
+        $this->deleteAs("api/playlists/{$playlist->id}/songs", ['songs' => [$song->id]])->assertForbidden();
     }
 
     #[Test]
@@ -126,12 +125,14 @@ class PlaylistSongTest extends TestCase
             ],
         ]);
 
-        $songs = Song::factory(2)->create()->modelKeys();
+        $songs = Song::factory()->createMany(2)->modelKeys();
 
-        $this->postAs("api/playlists/{$playlist->id}/songs", ['songs' => $songs], $playlist->owner)
-            ->assertForbidden();
+        $this->postAs("api/playlists/{$playlist->id}/songs", ['songs' => $songs], $playlist->owner)->assertForbidden();
 
-        $this->deleteAs("api/playlists/{$playlist->id}/songs", ['songs' => $songs], $playlist->owner)
-            ->assertForbidden();
+        $this->deleteAs(
+            "api/playlists/{$playlist->id}/songs",
+            ['songs' => $songs],
+            $playlist->owner,
+        )->assertForbidden();
     }
 }

@@ -1,9 +1,13 @@
 import { reactive } from 'vue'
-import { remove } from 'lodash'
 import { http } from '@/services/http'
 import { playableStore } from '@/stores/playableStore'
 
-const EXCERPT_COUNT = 7
+const EXCERPT_COUNT = 6
+
+const moveToTop = (playables: Playable[], playable: Playable) => [
+  playable,
+  ...playables.filter(({ id }) => id !== playable.id),
+]
 
 export const recentlyPlayedStore = {
   excerptState: reactive({
@@ -14,22 +18,18 @@ export const recentlyPlayedStore = {
     playables: [] as Playable[],
   }),
 
-  async fetch () {
+  async fetch() {
     this.state.playables = playableStore.syncWithVault(await http.get<Playable[]>('songs/recently-played'))
     return this.state.playables
   },
 
-  async add (playable: Playable) {
+  async add(playable: Playable) {
+    this.excerptState.playables = moveToTop(this.excerptState.playables, playable).slice(0, EXCERPT_COUNT)
+
     if (!this.state.playables.length) {
       await this.fetch()
     }
 
-    [this.state, this.excerptState].forEach(state => {
-      // make sure there's no duplicate
-      remove(state.playables, s => s.id === playable.id)
-      state.playables.unshift(playable)
-    })
-
-    this.excerptState.playables.splice(EXCERPT_COUNT)
+    this.state.playables = moveToTop(this.state.playables, playable)
   },
 }

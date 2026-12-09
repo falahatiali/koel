@@ -3,10 +3,18 @@
 namespace App\Console\Commands;
 
 use App\Console\Commands\Concerns\AskForPassword;
+use App\Exceptions\EnvFileIsDirectoryException;
 use App\Exceptions\InstallationFailedException;
 use App\Models\Setting;
 use App\Models\User;
+use App\Repositories\UserRepository;
+use App\Services\DotenvEditor;
+use App\Services\Image\LegacyArtworkMigrator;
+use App\Services\PublicStorageLinker;
+use App\Services\PwaManifestService;
+use App\Services\SettingService;
 use Illuminate\Console\Command;
+use Illuminate\Console\View\TaskResult;
 use Illuminate\Encryption\Encrypter;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -15,23 +23,28 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
-use Jackiedo\DotenvEditor\DotenvEditor;
 use Throwable;
 
+// @mago-ignore lint:too-many-methods,cyclomatic-complexity,kan-defect
 class InitCommand extends Command
 {
     use AskForPassword;
 
-    private const NON_INTERACTION_MAX_DATABASE_ATTEMPT_COUNT = 10;
+    private const int NON_INTERACTION_MAX_DATABASE_ATTEMPT_COUNT = 10;
 
-    protected $signature =
-        'koel:init {--no-assets : Do not compile front-end assets} {--no-scheduler : Do not install scheduler}';
+    protected $signature = 'koel:init {--no-assets : Do not compile front-end assets} {--no-scheduler : Do not install scheduler}';
     protected $description = 'Install or upgrade Koel';
 
     private bool $adminSeeded = false;
 
-    public function __construct(private readonly DotenvEditor $dotenvEditor)
-    {
+    public function __construct(
+        private readonly UserRepository $userRepository,
+        private readonly DotenvEditor $dotenvEditor,
+        private readonly PublicStorageLinker $publicStorageLinker,
+        private readonly PwaManifestService $pwaManifestService,
+        private readonly SettingService $settingService,
+        private readonly LegacyArtworkMigrator $legacyArtworkMigrator,
+    ) {
         parent::__construct();
     }
 
@@ -40,8 +53,7 @@ class InitCommand extends Command
         $this->components->alert('KOEL INSTALLATION WIZARD');
 
         $this->components->info(
-            'Remember, you can always install/upgrade manually using the guide at '
-            . config('koel.misc.docs_url')
+            'Remember, you can always install/upgrade manually using the guide at ' . config('koel.misc.docs_url'),
         );
 
         if ($this->inNoInteractionMode()) {
@@ -50,16 +62,18 @@ class InitCommand extends Command
 
         try {
             $this->clearCaches();
-            $this->loadEnvFile();
+            $this->ensureEnvFileExists();
             $this->maybeGenerateAppKey();
             $this->maybeSetUpDatabase();
             $this->migrateDatabase();
             $this->maybeSeedDatabase();
+            $this->linkStorage();
+            $this->migrateLegacyImages();
             $this->maybeSetMediaPath();
             $this->maybeCompileFrontEndAssets();
-            $this->maybeCopyManifests();
-            $this->dotenvEditor->save();
+            $this->removeLegacyManifests();
             $this->tryInstallingScheduler();
+            $this->announceUpdate();
         } catch (Throwable $e) {
             Log::error($e);
 
@@ -81,9 +95,11 @@ class InitCommand extends Command
         }
 
         if ($this->adminSeeded) {
-            $this->components->info(
-                sprintf('🧑‍💻 Log in with email %s and password %s', User::FIRST_ADMIN_EMAIL, User::FIRST_ADMIN_PASSWORD)
-            );
+            $this->components->info(sprintf(
+                '🧑‍💻 Log in with email %s and password %s',
+                User::FIRST_ADMIN_EMAIL,
+                User::FIRST_ADMIN_PASSWORD,
+            ));
         }
 
         if (!Setting::get('media_path')) {
@@ -105,17 +121,24 @@ class InitCommand extends Command
         });
     }
 
-    private function loadEnvFile(): void
+    private function ensureEnvFileExists(): void
     {
-        if (!File::exists(base_path('.env'))) {
-            $this->components->task('Copying .env file', static function (): void {
-                File::copy(base_path('.env.example'), base_path('.env'));
+        $envFilePath = $this->laravel->environmentFilePath();
+
+        if (File::isDirectory($envFilePath)) {
+            $exception = EnvFileIsDirectoryException::create($envFilePath);
+            $this->components->error($exception->getMessage());
+
+            throw $exception;
+        }
+
+        if (!File::exists($envFilePath)) {
+            $this->components->task('Copying .env file', static function () use ($envFilePath): void {
+                File::copy(base_path('.env.example'), $envFilePath);
             });
         } else {
             $this->components->task('.env file exists -- skipping');
         }
-
-        $this->dotenvEditor->load(base_path('.env'));
     }
 
     private function maybeGenerateAppKey(): void
@@ -154,7 +177,7 @@ class InitCommand extends Command
                 'sqlsrv' => 'SQL Server',
                 'sqlite-e2e' => 'SQLite',
             ],
-            'mysql'
+            'mysql',
         );
 
         if ($config['DB_CONNECTION'] === 'sqlite-e2e') {
@@ -168,7 +191,6 @@ class InitCommand extends Command
         }
 
         $this->dotenvEditor->setKeys($config);
-        $this->dotenvEditor->save();
 
         // Set the config so that the next DB attempt uses refreshed credentials
         config([
@@ -194,7 +216,7 @@ class InitCommand extends Command
     private function setUpAdminAccount(): void
     {
         $this->components->task('Creating default admin account', function (): void {
-            User::firstAdmin();
+            $this->userRepository->getOrCreateFirstAdmin();
             $this->adminSeeded = true;
         });
     }
@@ -242,9 +264,9 @@ class InitCommand extends Command
                 // This avoids inadvertently wiping credentials if there's a connection failure.
                 if ($this->inNoInteractionMode()) {
                     $warning = sprintf(
-                        "Cannot connect to the database. Attempt: %d/%d",
+                        'Cannot connect to the database. Attempt: %d/%d',
                         $attempt,
-                        self::NON_INTERACTION_MAX_DATABASE_ATTEMPT_COUNT
+                        self::NON_INTERACTION_MAX_DATABASE_ATTEMPT_COUNT,
                     );
 
                     $this->components->warn($warning);
@@ -263,6 +285,47 @@ class InitCommand extends Command
         });
     }
 
+    private function linkStorage(): void
+    {
+        $linked = false;
+
+        $this->components->task('Linking storage', function () use (&$linked): void {
+            $linked = $this->publicStorageLinker->link();
+        });
+
+        if (!$linked) {
+            $this->components->warn('Failed to link storage. Album and artist images may not load until you run '
+            . '`php artisan storage:link` manually.');
+        }
+    }
+
+    private function migrateLegacyImages(): void
+    {
+        if (!$this->legacyArtworkMigrator->hasLegacyDirectory()) {
+            return;
+        }
+
+        $count = $this->legacyArtworkMigrator->pendingCount();
+
+        if (!$count) {
+            $this->legacyArtworkMigrator->migrate();
+
+            return;
+        }
+
+        $migrated = true;
+
+        $this->components->task(sprintf('Migrating %d legacy image(s)', $count), function () use (&$migrated): void {
+            $migrated = $this->legacyArtworkMigrator->migrate();
+        });
+
+        if (!$migrated) {
+            $this->components->warn(
+                'Some legacy images could not be migrated. Keeping public/img/storage for manual recovery.',
+            );
+        }
+    }
+
     private function maybeSetMediaPath(): void
     {
         if (Setting::get('media_path')) {
@@ -276,7 +339,9 @@ class InitCommand extends Command
         }
 
         $this->newLine();
-        $this->info('The absolute path to your media directory. You can leave it blank and set it later via the web interface.'); // @phpcs-ignore-line
+        $this->info(
+            'The absolute path to your media directory. You can leave it blank and set it later via the web interface.',
+        );
         $this->info('If you plan to use Koel with a cloud provider (S3 or Dropbox), you can also skip this.');
 
         while (true) {
@@ -287,7 +352,7 @@ class InitCommand extends Command
             }
 
             if (self::isValidMediaPath($path)) {
-                Setting::set('media_path', $path);
+                $this->settingService->updateMediaPath($path);
 
                 return;
             }
@@ -313,9 +378,7 @@ class InitCommand extends Command
 
     private function runOkOrThrow(string $command): void
     {
-        $printer = $this->option('verbose')
-            ? static fn (string $type, string $output) => print $output
-            : null;
+        $printer = $this->option('verbose') ? static fn (string $type, string $output) => print $output : null;
 
         throw_unless(Process::forever()->run($command, $printer)->successful(), InstallationFailedException::class);
     }
@@ -329,7 +392,7 @@ class InitCommand extends Command
         }
 
         if (self::isValidMediaPath($path)) {
-            Setting::set('media_path', $path);
+            $this->settingService->updateMediaPath($path);
         } else {
             $this->components->warn(sprintf('The path %s does not exist or not readable. Skipping.', $path));
         }
@@ -362,27 +425,24 @@ class InitCommand extends Command
         });
 
         if ($result !== self::SUCCESS) {
-            $this->components->warn(
-                'Failed to install scheduler. ' .
-                'Please install manually: https://docs.koel.dev/cli-commands#command-scheduling'
-            );
+            $this->components->warn('Failed to install scheduler. '
+            . 'Please install manually: https://docs.koel.dev/cli-commands#command-scheduling');
         }
     }
 
-    private function maybeCopyManifests(): void
+    private function removeLegacyManifests(): void
     {
-        foreach (['manifest.json', 'manifest-remote.json'] as $file) {
-            $destination = public_path($file);
-            $source = public_path("$file.example");
+        $this->components->task('Removing legacy manifests', function (): void {
+            $this->pwaManifestService->removeUncustomizedLegacyFiles();
+        });
+    }
 
-            if (File::exists($destination)) {
-                $this->components->task("$file already exists -- skipping");
-                continue;
-            }
+    private function announceUpdate(): void
+    {
+        $this->components->task('Announcing the update to open tabs', static function (): int {
+            $exitCode = rescue(static fn () => Artisan::call('koel:announce-update', ['--quiet' => true]));
 
-            $this->components->task("Copying $file", static function () use ($source, $destination): void {
-                File::copy($source, $destination);
-            });
-        }
+            return $exitCode === self::SUCCESS ? TaskResult::Success->value : TaskResult::Failure->value;
+        });
     }
 }

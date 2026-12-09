@@ -1,23 +1,21 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { screen, waitFor } from '@testing-library/vue'
 import { createHarness } from '@/__tests__/TestHarness'
 import { radioStationStore } from '@/stores/radioStationStore'
-import { ModalContextKey } from '@/symbols'
+import { playbackService as radioPlaybackService } from '@/services/RadioPlaybackService'
 import type { Reactive } from 'vue'
-import { reactive, ref } from 'vue'
+import { reactive } from 'vue'
 import Component from './EditRadioStationForm.vue'
 
 describe('editRadioStationForm.vue', () => {
   const h = createHarness()
 
   const renderComponent = (station?: RadioStation | Reactive<RadioStation>) => {
-    station = station ?? h.factory('radio-station')
+    station = station ?? h.factory('radio-station').make()
 
     const rendered = h.render(Component, {
-      global: {
-        provide: {
-          [<symbol>ModalContextKey]: ref({ station }),
-        },
+      props: {
+        station,
       },
     })
 
@@ -29,7 +27,7 @@ describe('editRadioStationForm.vue', () => {
 
   it('edits a radio station without logo changing', async () => {
     const updateMock = h.mock(radioStationStore, 'update')
-    const { station } = renderComponent(reactive(h.factory('radio-station', { is_public: false })))
+    const { station } = renderComponent(reactive(h.factory('radio-station').make({ is_public: false })))
 
     await h.type(screen.getByPlaceholderText('My Favorite Radio Station'), 'Beethoven Goes Pop')
     await h.type(screen.getByPlaceholderText('https://radio.example.com/stream'), 'https://beet.stream/pop')
@@ -40,20 +38,17 @@ describe('editRadioStationForm.vue', () => {
     expect(updateMock).toHaveBeenCalledWith(station, {
       name: 'Beethoven Goes Pop',
       url: 'https://beet.stream/pop',
+      homepage_url: station.homepage_url,
       description: 'Poppy af',
-      logo: null,
       is_public: false,
     })
   })
 
-  it('removes the logo', async () => {
+  it('edits a radio station, removing the logo', async () => {
     const updateMock = h.mock(radioStationStore, 'update')
-    const removeLogoMock = h.mock(radioStationStore, 'removeLogo')
-    const { station } = renderComponent(reactive(h.factory('radio-station', { is_public: false })))
+    const { station } = renderComponent(reactive(h.factory('radio-station').make({ is_public: false })))
 
     await h.user.click(screen.getByRole('button', { name: 'Remove' }))
-
-    expect(removeLogoMock).toHaveBeenCalledWith(station)
 
     await h.type(screen.getByPlaceholderText('My Favorite Radio Station'), 'Beethoven Goes Pop')
     await h.type(screen.getByPlaceholderText('https://radio.example.com/stream'), 'https://beet.stream/pop')
@@ -64,26 +59,25 @@ describe('editRadioStationForm.vue', () => {
     expect(updateMock).toHaveBeenCalledWith(station, {
       name: 'Beethoven Goes Pop',
       url: 'https://beet.stream/pop',
+      homepage_url: station.homepage_url,
       description: 'Poppy af',
-      logo: null,
+      logo: '',
       is_public: false,
     })
   })
 
-  it('removes and replaces the logo', async () => {
+  it('edits a radio station, replacing the logo', async () => {
     const updateMock = h.mock(radioStationStore, 'update')
-    const removeLogoMock = h.mock(radioStationStore, 'removeLogo')
-    const { station } = renderComponent(reactive(h.factory('radio-station', { is_public: false })))
+    const { station } = renderComponent(reactive(h.factory('radio-station').make({ is_public: false })))
 
     await h.user.click(screen.getByRole('button', { name: 'Remove' }))
-    expect(removeLogoMock).toHaveBeenCalledWith(station)
 
     await h.user.upload(
-      screen.getByLabelText('Pick a logo (optional)'),
+      screen.getByLabelText('Pick or paste a logo (optional)'),
       new File(['bytes'], 'logo.png', { type: 'image/png' }),
     )
 
-    await waitFor(() => screen.getByAltText('Logo'))
+    await waitFor(() => screen.getByRole('img'))
 
     await h.type(screen.getByPlaceholderText('My Favorite Radio Station'), 'Beethoven Goes Pop')
     await h.type(screen.getByPlaceholderText('https://radio.example.com/stream'), 'https://beet.stream/pop')
@@ -94,9 +88,89 @@ describe('editRadioStationForm.vue', () => {
     expect(updateMock).toHaveBeenCalledWith(station, {
       name: 'Beethoven Goes Pop',
       url: 'https://beet.stream/pop',
+      homepage_url: station.homepage_url,
       description: 'Poppy af',
       logo: 'data:image/png;base64,Ynl0ZXM=',
       is_public: false,
     })
+  })
+
+  const renderForOnAirStation = (overrides: Partial<RadioStation>) => {
+    h.createAudioPlayer()
+
+    const station = reactive(
+      h.factory('radio-station').make({
+        url: 'https://old.example.com/stream',
+        playback_state: 'Playing',
+        ...overrides,
+      }),
+    )
+    radioStationStore.state.stations = [station]
+
+    h.mock(radioStationStore, 'update', async (target: Reactive<RadioStation>, data: any) => {
+      Object.assign(target, data)
+      return target
+    })
+
+    return {
+      playMock: h.mock(radioPlaybackService, 'play').mockResolvedValue(undefined),
+      ...renderComponent(station),
+    }
+  }
+
+  it('restarts playback when the on-air station has its URL changed', async () => {
+    const { station, playMock } = renderForOnAirStation({})
+
+    await h.type(screen.getByPlaceholderText('https://radio.example.com/stream'), 'https://new.example.com/stream')
+    await h.user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(playMock).toHaveBeenCalledWith(station))
+  })
+
+  it('does not restart playback when only the name changed', async () => {
+    const { playMock } = renderForOnAirStation({})
+
+    await h.type(screen.getByPlaceholderText('My Favorite Radio Station'), 'A Brand New Name')
+    await h.user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(radioStationStore.update).toHaveBeenCalled())
+    expect(playMock).not.toHaveBeenCalled()
+  })
+
+  it('does not restart playback when the on-air station is paused', async () => {
+    const { playMock } = renderForOnAirStation({ playback_state: 'Paused' })
+
+    await h.type(screen.getByPlaceholderText('https://radio.example.com/stream'), 'https://new.example.com/stream')
+    await h.user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(radioStationStore.update).toHaveBeenCalled())
+    expect(playMock).not.toHaveBeenCalled()
+  })
+
+  it('does not restart playback when the edited station is not on air', async () => {
+    h.createAudioPlayer()
+
+    const onAir = reactive(h.factory('radio-station').make({ playback_state: 'Playing' }))
+    const editing = reactive(
+      h.factory('radio-station').make({
+        url: 'https://old.example.com/stream',
+        playback_state: 'Stopped',
+      }),
+    )
+    radioStationStore.state.stations = [onAir, editing]
+
+    h.mock(radioStationStore, 'update', async (target: Reactive<RadioStation>, data: any) => {
+      Object.assign(target, data)
+      return target
+    })
+    const playMock = h.mock(radioPlaybackService, 'play').mockResolvedValue(undefined)
+
+    renderComponent(editing)
+
+    await h.type(screen.getByPlaceholderText('https://radio.example.com/stream'), 'https://new.example.com/stream')
+    await h.user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(radioStationStore.update).toHaveBeenCalled())
+    expect(playMock).not.toHaveBeenCalled()
   })
 })

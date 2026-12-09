@@ -1,38 +1,34 @@
 <template>
-  <ScreenBase>
+  <ScreenBase :background-image="episode?.episode_image">
     <template #header>
-      <ScreenHeaderSkeleton v-if="loading && !episode" />
+      <ScreenHeaderSkeleton v-if="loading && !episode" role="status" aria-busy="true" aria-label="Loading" />
       <ScreenHeader v-if="episode">
-        <p class="text-base font-normal text-k-text-secondary">Episode</p>
-        <h1 class="text-ellipsis overflow-hidden whitespace-nowrap" :title="episode.title">{{ episode.title }}</h1>
+        <p class="text-base font-normal">Episode</p>
+        <h1 class="overflow-hidden" :title="episode.title">
+          <MarqueeText hover-only :speed="70">{{ episode.title }}</MarqueeText>
+        </h1>
 
-        <h2 class="text-2xl text-k-text-secondary">
+        <h2 class="text-2xl">
           <a
             :href="url('podcasts.show', { id: episode.podcast_id })"
-            class="!text-k-text-primary hover:!text-k-accent font-normal"
+            class="text-k-fg! hover:text-k-highlight! font-normal"
           >
             {{ episode.podcast_title }}
           </a>
         </h2>
 
         <template #thumbnail>
-          <img :src="episode.episode_image" class="aspect-square object-cover" alt="Episode thumbnail">
+          <img :src="episode.episode_image" class="aspect-square object-cover" alt="Episode thumbnail" />
         </template>
 
         <template #controls>
           <div class="flex gap-2">
-            <Btn v-koel-tooltip="playing ? 'Pause' : 'Play'" highlight @click.prevent="playOrPause">
+            <Btn variant="highlight" @click.prevent="playOrPause">
               <Icon v-if="playing" :icon="faPause" fixed-width />
               <Icon v-else :icon="faPlay" fixed-width />
             </Btn>
 
-            <Btn
-              v-if="episode.episode_link"
-              v-koel-tooltip="'Visit episode webpage'" :href="episode.episode_link"
-              gray
-              tag="a"
-              target="_blank"
-            >
+            <Btn variant="ghost" v-if="episode.episode_link" :href="episode.episode_link" tag="a" target="_blank">
               <Icon :icon="faExternalLink" fixed-width />
             </Btn>
 
@@ -43,7 +39,7 @@
               @toggle="toggleFavorite"
             />
 
-            <Btn gray @click="requestContextMenu">
+            <Btn variant="ghost" @click="requestContextMenu">
               <Icon :icon="faEllipsis" fixed-width />
               <span class="sr-only">More Actions</span>
             </Btn>
@@ -54,7 +50,7 @@
 
     <div v-if="episode">
       <h3 class="text-3xl font-semibold mb-4">Description</h3>
-      <div v-koel-new-tab class="description text-k-text-secondary" v-html="formattedDescription" />
+      <div v-koel-new-tab class="description" v-html="formattedDescription" />
     </div>
   </ScreenBase>
 </template>
@@ -62,7 +58,7 @@
 <script setup lang="ts">
 import { faEllipsis, faExternalLink, faPause, faPlay } from '@fortawesome/free-solid-svg-icons'
 import DOMPurify from 'dompurify'
-import { orderBy } from 'lodash'
+import { orderBy } from 'lodash-es'
 import { computed, ref, watch } from 'vue'
 import { playableStore as episodeStore } from '@/stores/playableStore'
 import { queueStore } from '@/stores/queueStore'
@@ -71,10 +67,12 @@ import { preferenceStore as preferences } from '@/stores/preferenceStore'
 import { defineAsyncComponent } from '@/utils/helpers'
 import { playback } from '@/services/playbackManager'
 import { useRouter } from '@/composables/useRouter'
+import { usePageTitle } from '@/composables/usePageTitle'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import { useContextMenu } from '@/composables/useContextMenu'
 
 import ScreenBase from '@/components/screens/ScreenBase.vue'
+import MarqueeText from '@/components/ui/MarqueeText.vue'
 import ScreenHeader from '@/components/ui/ScreenHeader.vue'
 import Btn from '@/components/ui/form/Btn.vue'
 import ScreenHeaderSkeleton from '@/components/ui/ScreenHeaderSkeleton.vue'
@@ -89,6 +87,8 @@ const loading = ref(false)
 const episodeId = ref<Episode['id']>()
 const episode = ref<Episode>()
 
+usePageTitle().useScreenTitle('Episode', () => episode.value?.title)
+
 const playing = computed(() => {
   return queueStore.current?.playback_state === 'Playing' && queueStore.current?.id === episodeId.value
 })
@@ -98,7 +98,7 @@ const formattedDescription = computed(() => {
 })
 
 const fetchDetails = async () => {
-  episode.value = await episodeStore.resolve(episodeId.value!) as Episode
+  episode.value = (await episodeStore.resolve(episodeId.value!)) as Episode
 }
 
 const playOrPause = async () => {
@@ -126,7 +126,9 @@ const playOrPause = async () => {
   }
 
   if (preferences.continuous_playback) {
-    queueStore.replaceQueueWith(orderBy(await episodeStore.fetchEpisodesInPodcast(episode.value!.podcast_id), 'created_at'))
+    queueStore.replaceQueueWith(
+      orderBy(await episodeStore.fetchEpisodesInPodcast(episode.value!.podcast_id), 'created_at'),
+    )
   }
 
   await playback().play(episode.value!, startingPoint)
@@ -150,9 +152,10 @@ watch(episodeId, async id => {
   }
 })
 
-const requestContextMenu = (event: MouseEvent) => openContextMenu<'PLAYABLES'>(ContextMenu, event, {
-  playables: [episode.value!],
-})
+const requestContextMenu = (event: MouseEvent) =>
+  openContextMenu<'PLAYABLES'>(ContextMenu, event, {
+    playables: [episode.value!],
+  })
 
 const toggleFavorite = () => episodeStore.toggleFavorite(episode.value!)
 
@@ -160,13 +163,14 @@ onScreenActivated('Episode', () => (episodeId.value = getRouteParam('id')!))
 </script>
 
 <style scoped lang="postcss">
+@reference '@css/app.pcss';
 .description {
   :deep(p) {
     @apply mb-3;
   }
 
   :deep(a) {
-    @apply text-k-text-primary hover:text-k-accent;
+    @apply text-k-fg hover:text-k-highlight;
   }
 }
 </style>

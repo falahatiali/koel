@@ -1,3 +1,7 @@
+---
+description: Koel Plus pricing, purchasing, license activation via web or CLI, and deactivation steps.
+---
+
 # Purchase & Activation
 
 ## Pricing
@@ -14,7 +18,7 @@ Also, if you’re a current or past sponsor ❤️, you’re eligible for a disc
 
 ## Purchase
 
-<a class="lemonsqueezy-button" :href="config.plus.purchaseUrl">Click here</a> to purchase Koel Plus.
+<a data-polar-checkout :href="config.plus.purchaseUrl">Click here</a> to purchase Koel Plus.
 
 ## Activation
 
@@ -71,7 +75,7 @@ import iconInfo from '../assets/icons/info.svg'
 import config from '../config'
 
 onMounted(() => {
-  window.createLemonSqueezy()
+  window.Polar?.EmbedCheckout.init()
 })
 </script>
 

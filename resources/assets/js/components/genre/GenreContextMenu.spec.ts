@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { screen } from '@testing-library/vue'
 import { createHarness } from '@/__tests__/TestHarness'
 import { playbackService } from '@/services/QueuePlaybackService'
@@ -11,9 +11,11 @@ describe('genreContextMenu.vue', () => {
   const h = createHarness()
 
   const renderComponent = async (genre?: Genre) => {
-    genre = genre || h.factory('genre', {
-      name: 'Classical',
-    })
+    genre =
+      genre ||
+      h.factory('genre').make({
+        name: 'Classical',
+      })
 
     const rendered = h.render(Component, {
       props: {
@@ -27,12 +29,10 @@ describe('genreContextMenu.vue', () => {
     }
   }
 
-  it('renders', async () => expect((await renderComponent()).html()).toMatchSnapshot())
-
   it('plays all', async () => {
     h.createAudioPlayer()
 
-    const songs = h.factory('song', 10)
+    const songs = h.factory('song').make(10)
     const fetchMock = h.mock(playableStore, 'fetchSongsByGenre').mockResolvedValue(songs)
     const playMock = h.mock(playbackService, 'queueAndPlay')
     const goMock = h.mock(Router, 'go')
@@ -41,15 +41,15 @@ describe('genreContextMenu.vue', () => {
     await h.user.click(screen.getByText('Play'))
     await h.tick()
 
-    expect(fetchMock).toHaveBeenCalledWith(genre)
-    expect(playMock).toHaveBeenCalledWith(songs)
-    expect(goMock).toHaveBeenCalledWith('queue')
+    expect(fetchMock).toHaveBeenCalledWith(genre, false)
+    expect(playMock).toHaveBeenCalledWith(songs, false)
+    expect(goMock).toHaveBeenCalledWith(Router.url('queue'))
   })
 
   it('shuffles all', async () => {
     h.createAudioPlayer()
 
-    const songs = h.factory('song', 10)
+    const songs = h.factory('song').make(10)
     const fetchMock = h.mock(playableStore, 'fetchSongsByGenre').mockResolvedValue(songs)
     const playMock = h.mock(playbackService, 'queueAndPlay')
     const goMock = h.mock(Router, 'go')
@@ -59,12 +59,12 @@ describe('genreContextMenu.vue', () => {
     await h.tick()
 
     expect(fetchMock).toHaveBeenCalledWith(genre, true)
-    expect(playMock).toHaveBeenCalledWith(songs)
-    expect(goMock).toHaveBeenCalledWith('queue')
+    expect(playMock).toHaveBeenCalledWith(songs, false)
+    expect(goMock).toHaveBeenCalledWith(Router.url('queue'))
   })
 
   it('adds to queue', async () => {
-    const songs = h.factory('song', 10)
+    const songs = h.factory('song').make(10)
     const fetchMock = h.mock(playableStore, 'fetchSongsByGenre').mockResolvedValue(songs)
     const queueMock = h.mock(queueStore, 'queue')
 

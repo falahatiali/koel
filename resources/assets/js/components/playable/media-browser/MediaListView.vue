@@ -1,33 +1,39 @@
 <template>
   <VirtualScroller
-    v-slot="{ item: row }: { item: MediaRow }"
+    ref="scroller"
+    carries-screen-header
     tabindex="0"
-    class="focus-visible:outline-none"
+    class="focus-visible:outline-hidden"
     :item-height="40"
     :items="rows"
     @scrolled-to-end="$emit('scrolled-to-end')"
     @keydown.enter.prevent.stop="handleEnter"
     @keydown.a.prevent="selectAllWithKeyboard"
+    @keydown.up.down.prevent.stop="onArrowKey"
+    @keydown.alt.up="$emit('open-parent-folder')"
+    @keydown.backspace.prevent="$emit('open-parent-folder')"
   >
-    <MediaListItem
-      :key="row.item.id"
-      :class="{ selected: row.selected }"
-      :item="row.item"
-      draggable="true"
-      @click="onClick(row, $event)"
-      @dragstart="onDragStart(row, $event)"
-      @dblclick.prevent.stop="onDblclick(row)"
-      @contextmenu.prevent="onContextMenu(row, $event)"
-      @play-song="playSong(row.item as Song)"
-      @open-folder="openFolder(row.item as Folder)"
-    />
+    <template #default="{ item: row }: { item: MediaRow }">
+      <MediaListItem
+        :key="row.item.id"
+        :class="{ selected: row.selected }"
+        :item="row.item"
+        draggable="true"
+        @click="onClick(row, $event)"
+        @dragstart="onDragStart(row, $event)"
+        @dblclick.prevent.stop="onDblclick(row)"
+        @contextmenu.prevent="onContextMenu(row, $event)"
+        @play-song="playSong(row.item as Song)"
+        @open-folder="openFolder(row.item as Folder)"
+      />
+    </template>
   </VirtualScroller>
 </template>
 
 <script setup lang="ts">
 import isMobile from 'ismobilejs'
-import { unionBy } from 'lodash'
-import { computed, nextTick, reactive, toRefs, watch } from 'vue'
+import { unionBy } from 'lodash-es'
+import { computed, nextTick, reactive, ref, toRefs, watch } from 'vue'
 import { defineAsyncComponent } from '@/utils/helpers'
 import { useRouter } from '@/composables/useRouter'
 import { useDraggable } from '@/composables/useDragAndDrop'
@@ -43,15 +49,20 @@ import { useContextMenu } from '@/composables/useContextMenu'
 import VirtualScroller from '@/components/ui/VirtualScroller.vue'
 import MediaListItem from '@/components/playable/media-browser/MediaListItem.vue'
 
-const props = defineProps<{ items: (Folder | Song)[], path: string }>()
+const props = defineProps<{ items: (Folder | Song)[]; folderId: string | null }>()
 defineEmits<{
   (e: 'press:enter', event: KeyboardEvent): void
   (e: 'scrolled-to-end'): void
+  (e: 'open-parent-folder'): void
 }>()
-const MediaBrowserContextMenu = defineAsyncComponent(() => import('@/components/media-browser/MediaBrowserContextMenu.vue'))
+const MediaBrowserContextMenu = defineAsyncComponent(
+  () => import('@/components/media-browser/MediaBrowserContextMenu.vue'),
+)
 const PlayableContextMenu = defineAsyncComponent(() => import('@/components/playable/PlayableContextMenu.vue'))
 
-const { items, path } = toRefs(props)
+const { items, folderId } = toRefs(props)
+
+const scroller = ref<InstanceType<typeof VirtualScroller>>()
 
 const { go, url } = useRouter()
 const { startDragging } = useDraggable('browser-media')
@@ -69,6 +80,7 @@ const rows = computed(() => {
 const {
   select,
   selectAllWithKeyboard,
+  moveSelectionWithArrowKey,
   selectBetween,
   clearSelection,
   toggleSelected,
@@ -76,9 +88,9 @@ const {
   selected,
   lastSelected,
   reapplySelection,
-} = useListSelection(rows, (row: MediaRow) => isSong(row.item) ? 'item.id' : 'item.path')
+} = useListSelection(rows, () => 'item.id')
 
-watch(items, () => reapplySelection(), { deep: true })
+watch(rows, () => reapplySelection())
 
 const selectedItems = computed(() => selected.value.map(row => row.item))
 const onlySongsSelected = computed(() => selectedItems.value.every(isSong))
@@ -88,13 +100,13 @@ const handleEnter = async (event: KeyboardEvent) => {
   // if it's a simple Enter key press on a folder, open it
   if (singleFolderSelected.value && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
     const folder = selectedItems.value[0] as Folder
-    go(url('media-browser', { path: folder.path }))
+    go(url('media-browser', { folder: folder.id }))
 
     return
   }
 
   const resolvedSongs = onlySongsSelected.value
-    ? selectedItems.value as Song[]
+    ? (selectedItems.value as Song[])
     : await playableStore.resolveSongsFromMediaReferences(mediaBrowser.extractMediaReferences(selectedItems.value))
 
   //  • Only Enter: Queue to bottom
@@ -110,6 +122,22 @@ const handleEnter = async (event: KeyboardEvent) => {
   go('queue')
 }
 
+const hasFocus = () => Boolean(scroller.value?.getScrollerElement()?.contains(document.activeElement))
+const focus = () => scroller.value?.getScrollerElement()?.focus({ preventScroll: true })
+
+defineExpose({ hasFocus, focus })
+
+const onArrowKey = (event: KeyboardEvent) => {
+  const index = moveSelectionWithArrowKey(event)
+
+  if (index === null) {
+    return
+  }
+
+  focus()
+  scroller.value?.scrollToIndexIfHidden(index)
+}
+
 const onDragStart = async (row: MediaRow, event: DragEvent) => {
   // If the user is dragging an unselected row, clear the current selection.
   if (!isSelected(row)) {
@@ -122,7 +150,7 @@ const onDragStart = async (row: MediaRow, event: DragEvent) => {
 }
 
 const onClick = (row: MediaRow, event: MouseEvent) => {
-  // If we're on a touch device, or if Ctrl/Cmd key is pressed, just toggle selection.
+  // If we're on a touch device, or if the Ctrl/Cmd key is pressed, just toggle selection.
   if (isMobile.any) {
     toggleSelected(row)
     return
@@ -146,15 +174,14 @@ const onClick = (row: MediaRow, event: MouseEvent) => {
 
 const playSong = async (song: Song) => {
   if (preferenceStore.state.continuous_playback) {
-    const songsUnderPath = await playableStore.fetchSongsInFolder(path.value)
-    // make sure the clicked playable is in the list
+    const songsUnderPath = await playableStore.fetchSongsInFolder(folderId.value)
     queueStore.replaceQueueWith(unionBy(songsUnderPath, [song], 'id'))
     playback().play(song)
   } else {
     playback().queueAndPlay(song)
   }
 }
-const openFolder = (folder: Folder) => go(url('media-browser', { path: folder.path }))
+const openFolder = (folder: Folder) => go(url('media-browser', { folder: folder.id }))
 
 const onDblclick = async (row: MediaRow) => {
   if (isSong(row.item)) {

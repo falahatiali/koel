@@ -1,26 +1,25 @@
 <template>
-  <ScreenBase>
+  <ScreenBase :background-image="podcast?.image">
     <template #header>
-      <ScreenHeaderSkeleton v-if="loading && !podcast" />
-      <ScreenHeader v-if="podcast" :layout="headerLayout">
+      <ScreenHeaderSkeleton v-if="loading && !podcast" role="status" aria-busy="true" aria-label="Loading" />
+      <ScreenHeader v-if="podcast">
         <span :title="podcast.title">{{ podcast.title }}</span>
 
         <template #thumbnail>
           <article class="relative aspect-square block rounded-md overflow-hidden" data-testid="podcast-thumbnail">
             <div class="pointer-events-none">
-              <img :src="podcast.image" alt="Podcast thumbnail">
+              <img :src="podcast.image" alt="Podcast thumbnail" />
             </div>
           </article>
         </template>
 
         <template #meta>
           <div>
-            <p class="text-2xl text-k-text-primary mb-1">{{ podcast.author }}</p>
+            <p class="text-2xl text-k-fg mb-1">{{ podcast.author }}</p>
             <div
               ref="descriptionEl"
               v-koel-new-tab
               :class="{ 'cursor-pointer': description.overflown }"
-              :title="descriptionTooltip"
               class="leading-5 line-clamp-3"
               @click="maybeExpandDescription"
               v-html="description.content"
@@ -30,12 +29,12 @@
 
         <template #controls>
           <div class="flex gap-2 flex-wrap">
-            <Btn v-if="episodes?.length" highlight uppercase @click.prevent="playOrPause">
+            <Btn variant="highlight" v-if="episodes?.length" uppercase @click.prevent="playOrPause">
               <Icon :icon="podcastPlaying ? faPause : faPlay" fixed-width />
               {{ playButtonLabel }}
             </Btn>
             <BtnGroup uppercase>
-              <Btn v-if="episodes" v-koel-tooltip="'Refresh'" success @click.prevent="refresh">
+              <Btn variant="neutral" v-if="episodes" @click.prevent="refresh">
                 <Icon :icon="faRotateRight" fixed-width />
                 <span class="sr-only">Refresh Podcast</span>
               </Btn>
@@ -43,14 +42,12 @@
 
             <ListFilter v-if="episodes?.length" />
 
-            <FavoriteButton
-              v-if="podcast.favorite"
-              :favorite="podcast.favorite"
-              class="px-3.5 py-2"
-              @toggle="toggleFavorite"
-            />
+            <span class="inline-flex gap-3.5 px-2">
+              <FavoriteButton v-if="podcast.favorite" :favorite="podcast.favorite" @toggle="toggleFavorite" />
+              <StarRating :rateable="podcast" />
+            </span>
 
-            <Btn gray @click="requestContextMenu">
+            <Btn variant="ghost" @click="requestContextMenu">
               <Icon :icon="faEllipsis" fixed-width />
               <span class="sr-only">More Actions</span>
             </Btn>
@@ -59,18 +56,20 @@
       </ScreenHeader>
     </template>
 
-    <div class="-m-6 min-h-full flex flex-col flex-1 overflow-auto divide-y divide-white/10">
-      <template v-if="loading && !episodes && !podcast">
+    <div class="-m-6 flex flex-col flex-1 min-h-0 overflow-hidden divide-y divide-k-fg-10">
+      <template v-if="loading && !podcast">
         <EpisodeItemSkeleton v-for="i in 5" :key="i" />
       </template>
       <VirtualScroller
         v-if="episodes && podcast"
-        v-slot="{ item }: { item: Episode }"
+        carries-screen-header
+        class="flex-1 min-h-0"
         :item-height="161.5"
         :items="displayedEpisodes"
-        @scroll="onListScroll"
       >
-        <EpisodeItem :key="item.id" :podcast="podcast" :episode="item" />
+        <template #default="{ item }: { item: Episode }">
+          <EpisodeItem :key="item.id" :podcast :episode="item" />
+        </template>
       </VirtualScroller>
     </div>
   </ScreenBase>
@@ -78,10 +77,11 @@
 
 <script setup lang="ts">
 import DOMPurify from 'dompurify'
-import { orderBy } from 'lodash'
+import { orderBy } from 'lodash-es'
 import { faEllipsis, faPause, faPlay, faRotateRight } from '@fortawesome/free-solid-svg-icons'
-import { computed, nextTick, onMounted, provide, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref } from 'vue'
 import { useRouter } from '@/composables/useRouter'
+import { usePageTitle } from '@/composables/usePageTitle'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import { playableStore as episodeStore } from '@/stores/playableStore'
 import { podcastStore } from '@/stores/podcastStore'
@@ -89,7 +89,7 @@ import { queueStore } from '@/stores/queueStore'
 import { isEpisode } from '@/utils/typeGuards'
 import { useFuzzySearch } from '@/composables/useFuzzySearch'
 import { playback } from '@/services/playbackManager'
-import { FilterKeywordsKey } from '@/symbols'
+import { FilterKeywordsKey } from '@/config/symbols'
 import { eventBus } from '@/utils/eventBus'
 import { useContextMenu } from '@/composables/useContextMenu'
 import { defineAsyncComponent } from '@/utils/helpers'
@@ -101,6 +101,7 @@ import EpisodeItem from '@/components/podcast/EpisodeItem.vue'
 import VirtualScroller from '@/components/ui/VirtualScroller.vue'
 import Btn from '@/components/ui/form/Btn.vue'
 import ListFilter from '@/components/ui/ListFilter.vue'
+import StarRating from '@/components/ui/StarRating.vue'
 import BtnGroup from '@/components/ui/form/BtnGroup.vue'
 import EpisodeItemSkeleton from '@/components/podcast/EpisodeItemSkeleton.vue'
 
@@ -118,11 +119,12 @@ const description = reactive({
 
 const descriptionEl = ref<HTMLDivElement>()
 
-const headerLayout = ref<ScreenHeaderLayout>('expanded')
 const loading = ref(false)
 const podcast = ref<Podcast>()
 const episodes = ref<Episode[]>([])
 const keywords = ref('')
+
+usePageTitle().useScreenTitle('Podcast', () => podcast.value?.title)
 
 provide(FilterKeywordsKey, keywords)
 
@@ -130,7 +132,7 @@ const { search } = useFuzzySearch<Episode>(episodes, ['title', 'episode_descript
 const { openContextMenu } = useContextMenu()
 
 const fetchDetails = async (id: Podcast['id']) => {
-  [podcast.value, episodes.value] = await Promise.all([
+  ;[podcast.value, episodes.value] = await Promise.all([
     podcastStore.resolve(id),
     episodeStore.fetchEpisodesInPodcast(id),
   ])
@@ -170,17 +172,10 @@ const maybeExpandDescription = () => {
   descriptionEl.value.classList.toggle('line-clamp-3')
 }
 
-const requestContextMenu = (event: MouseEvent) => openContextMenu<'PODCAST'>(ContextMenu, event, {
-  podcast: podcast.value!,
-})
-
-const descriptionTooltip = computed(() => {
-  if (!description.overflown) {
-    return ''
-  }
-
-  return description.expanded ? 'Collapse' : 'Expand'
-})
+const requestContextMenu = (event: MouseEvent) =>
+  openContextMenu<'PODCAST'>(ContextMenu, event, {
+    podcast: podcast.value!,
+  })
 
 const displayedEpisodes = computed(() => {
   if (!episodes.value) {
@@ -198,9 +193,7 @@ const inProgress = computed(() => Boolean(podcast.value?.state.current_episode))
 
 const currentPlayingItemIsPartOfPodcast = computed(() => {
   const currentPlayable = queueStore.current
-  return currentPlayable
-    && isEpisode(currentPlayable)
-    && currentPlayable.podcast_id === podcast.value?.id
+  return currentPlayable && isEpisode(currentPlayable) && currentPlayable.podcast_id === podcast.value?.id
 })
 
 const podcastPlaying = computed(() => {
@@ -212,10 +205,6 @@ const podcastPlaying = computed(() => {
 })
 
 const playButtonLabel = computed(() => {
-  if (headerLayout.value === 'collapsed') {
-    return ''
-  }
-
   if (podcastPlaying.value) {
     return ''
   }
@@ -268,29 +257,19 @@ const refresh = async () => {
   }
 }
 
-let lastScrollTop = 0
-
-const onListScroll = (e: Event) => {
-  const scroller = e.target as HTMLElement
-
-  if (scroller.scrollTop > 512 && lastScrollTop < 512) {
-    headerLayout.value = 'collapsed'
-  } else if (scroller.scrollTop < 512 && lastScrollTop > 512) {
-    headerLayout.value = 'expanded'
-  }
-
-  lastScrollTop = scroller.scrollTop
-}
-
 const toggleFavorite = () => podcastStore.toggleFavorite(podcast.value!)
 
 onMounted(() => init())
 
-eventBus.on('PODCAST_UNSUBSCRIBED', ({ id }) => id === podcast.value?.id && go(url('podcasts.index')))
+const leaveIfPodcastUnsubscribed = ({ id }: Podcast) => id === podcast.value?.id && go(url('podcasts.index'))
+
+eventBus.on('PODCAST_UNSUBSCRIBED', leaveIfPodcastUnsubscribed)
+onBeforeUnmount(() => eventBus.off('PODCAST_UNSUBSCRIBED', leaveIfPodcastUnsubscribed))
 </script>
 
 <style scoped lang="postcss">
+@reference '@css/app.pcss';
 :deep(.items-wrapper) {
-  @apply divide-y divide-k-border;
+  @apply divide-y divide-k-fg-10;
 }
 </style>

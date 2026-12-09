@@ -1,35 +1,46 @@
 import type { Ref } from 'vue'
 import { ref } from 'vue'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { screen, waitFor } from '@testing-library/vue'
 import { createHarness } from '@/__tests__/TestHarness'
+import { assertOpenModal } from '@/__tests__/assertions'
 import { albumStore } from '@/stores/albumStore'
 import { artistStore } from '@/stores/artistStore'
 import { commonStore } from '@/stores/commonStore'
 import { preferenceStore } from '@/stores/preferenceStore'
-import { CurrentStreamableKey } from '@/symbols'
+import { CurrentStreamableKey } from '@/config/symbols'
 import { eventBus } from '@/utils/eventBus'
+import AboutKoelModal from '@/components/meta/AboutKoelModal.vue'
+
+const openModalMock = vi.fn()
+
+vi.mock('@/composables/useModal', () => ({
+  useModal: () => ({
+    openModal: openModalMock,
+  }),
+}))
+
 import Component from './SideSheet.vue'
 
 describe('sideSheet.vue', () => {
   const h = createHarness({
     beforeEach: () => {
+      openModalMock.mockClear()
       // disable getting and saving the preferences
       h.mock(preferenceStore, 'update')
     },
   })
 
   const renderComponent = (songRef: Ref<Song | null> = ref(null)) => {
-    const artist = h.factory('artist')
+    const artist = h.factory('artist').make()
     const resolveArtistMock = h.mock(artistStore, 'resolve').mockResolvedValue(artist)
 
-    const album = h.factory('album')
+    const album = h.factory('album').make()
     const resolveAlbumMock = h.mock(albumStore, 'resolve').mockResolvedValue(album)
 
     const rendered = h.render(Component, {
       global: {
         stubs: {
-          ProfileAvatar: h.stub('profile-avatar'),
           LyricsPane: h.stub('lyrics'),
           AlbumInfo: h.stub('album-info'),
           ArtistInfo: h.stub('artist-info'),
@@ -48,11 +59,13 @@ describe('sideSheet.vue', () => {
     }
   }
 
-  it('renders without a current playable', () => expect(renderComponent().rendered.html()).toMatchSnapshot())
+  const openProfileMenu = async () => {
+    await h.user.click(screen.getByTestId('profile-dropdown-trigger'))
+  }
 
   it('gets active tab from the preference', async () => {
     preferenceStore.active_extra_panel_tab = 'Lyrics'
-    renderComponent(ref(h.factory('song')))
+    renderComponent(ref(h.factory('song').make()))
 
     await waitFor(() => {
       expect(screen.getByTestId<HTMLElement>('side-sheet-lyrics').style.display).toBe('')
@@ -61,7 +74,7 @@ describe('sideSheet.vue', () => {
 
   it('activates and sets active tab to the preference', async () => {
     preferenceStore.active_extra_panel_tab = 'Lyrics'
-    renderComponent(ref(h.factory('song')))
+    renderComponent(ref(h.factory('song').make()))
     await h.tick()
     await h.user.click(screen.getByTestId('side-sheet-album-tab-header'))
 
@@ -69,6 +82,19 @@ describe('sideSheet.vue', () => {
       expect(screen.getByTestId<HTMLElement>('side-sheet-lyrics').style.display).toBe('none')
       expect(screen.getByTestId<HTMLElement>('side-sheet-album').style.display).toBe('')
       expect(preferenceStore.active_extra_panel_tab).toBe('Album')
+    })
+  })
+
+  it('persists collapsed state when closing a tab', async () => {
+    preferenceStore.active_extra_panel_tab = 'Lyrics'
+    renderComponent(ref(h.factory('song').make()))
+    await h.tick()
+
+    // Click the same tab again to collapse
+    await h.user.click(screen.getByTestId('side-sheet-lyrics-tab-header'))
+
+    await waitFor(() => {
+      expect(preferenceStore.active_extra_panel_tab).toBeNull()
     })
   })
 
@@ -80,7 +106,7 @@ describe('sideSheet.vue', () => {
     const { resolveAlbumMock } = renderComponent(songRef)
 
     // trigger the side sheet to show album info
-    songRef.value = h.factory('song')
+    songRef.value = h.factory('song').make()
 
     await waitFor(() => {
       screen.getByTestId('side-sheet-album')
@@ -97,7 +123,7 @@ describe('sideSheet.vue', () => {
     const { resolveArtistMock } = renderComponent(songRef)
 
     // trigger the side sheet to show artist info
-    songRef.value = h.factory('song')
+    songRef.value = h.factory('song').make()
 
     await waitFor(() => {
       screen.getByTestId('side-sheet-artist')
@@ -106,13 +132,13 @@ describe('sideSheet.vue', () => {
     })
   })
 
-  it('shows About Koel model', async () => {
-    const emitMock = h.mock(eventBus, 'emit')
+  it('shows About Koel modal', async () => {
     renderComponent()
+    await openProfileMenu()
 
-    await h.user.click(screen.getByRole('button', { name: 'About Koel' }))
+    await h.user.click(screen.getByTestId('profile-menu-about'))
 
-    expect(emitMock).toHaveBeenCalledWith('MODAL_SHOW_ABOUT_KOEL')
+    await assertOpenModal(openModalMock, AboutKoelModal)
   })
 
   it('notifies new version', async () => {
@@ -120,14 +146,17 @@ describe('sideSheet.vue', () => {
     commonStore.state.latest_version = 'v1.0.1'
     h.actingAsAdmin()
     renderComponent()
-    screen.getByRole('button', { name: 'New version available!' })
+    await openProfileMenu()
+
+    screen.getByText('New version available!')
   })
 
   it('logs out', async () => {
     const emitMock = h.mock(eventBus, 'emit')
     renderComponent()
+    await openProfileMenu()
 
-    await h.user.click(screen.getByRole('button', { name: 'Log out' }))
+    await h.user.click(screen.getByTestId('profile-menu-logout'))
 
     expect(emitMock).toHaveBeenCalledWith('LOG_OUT')
   })

@@ -1,115 +1,90 @@
 <template>
-  <form class="md:w-[420px] min-w-full" @submit.prevent="handleSubmit" @keydown.esc="maybeClose">
+  <form
+    name="add-radio-station"
+    class="md:w-[420px] min-w-full"
+    @submit.prevent="handleSubmit"
+    @keydown.esc="maybeClose"
+  >
     <header>
       <h1>New Radio Station</h1>
     </header>
 
-    <main class="space-y-5">
+    <main class="flex flex-col gap-5">
       <FormRow>
         <template #label>Name</template>
-        <TextInput
-          v-model="data.name"
-          v-koel-focus
-          name="name"
-          placeholder="My Favorite Radio Station"
-          required
-        />
+        <TextInput v-model="data.name" v-koel-focus name="name" placeholder="My Favorite Radio Station" required />
       </FormRow>
       <FormRow>
         <template #label>URL</template>
-        <TextInput
-          v-model="data.url"
-          type="url"
-          name="url"
-          placeholder="https://radio.example.com/stream"
-          required
-        />
+        <TextInput v-model="data.url" type="url" name="url" placeholder="https://radio.example.com/stream" required />
       </FormRow>
       <FormRow>
+        <template #label>Homepage URL</template>
+        <TextInput v-model="data.homepage_url" type="url" name="homepage_url" placeholder="https://radio.example.com" />
+      </FormRow>
+      <FormRow class="description flex-1">
         <template #label>Description</template>
         <TextArea
           v-model="data.description"
           name="description"
-          class="max-h-24"
+          class="grow shrink-0 h-28"
           placeholder="A short description of the station"
         />
       </FormRow>
-      <div class="flex gap-3 items-center">
-        <span v-if="data.logo" class="w-24 h-24 aspect-square relative">
-          <img :src="data.logo" alt="Logo" class="w-24 h-24 rounded object-cover">
-          <button
-            type="button"
-            class="absolute inset-0 opacity-0 hover:opacity-100 bg-black/70 active:bg-black/85 active:text-[.9rem] transition-opacity"
-            @click.prevent="data.logo = null"
-          >
-            Remove
-          </button>
-        </span>
-        <div class="flex-1">
-          <FileInput v-if="!data.logo" accept="image/*" name="logo" @change="onImageInputChange">
-            Pick a logo (optional)
-          </FileInput>
-        </div>
-      </div>
+      <ArtworkField v-model="data.logo">Pick or paste a logo (optional)</ArtworkField>
       <FormRow>
         <label>
           <CheckBox v-model="data.is_public" name="is_public" />
-          <span class="ml-2">Make this station public</span>
+          <span class="ml-2">Accessible to all users</span>
         </label>
       </FormRow>
     </main>
 
     <footer>
-      <Btn type="submit">Save</Btn>
-      <Btn white @click.prevent="maybeClose">Cancel</Btn>
+      <Btn :disabled="loading" type="submit">Save</Btn>
+      <Btn variant="neutral" @click.prevent="maybeClose">Cancel</Btn>
     </footer>
   </form>
 </template>
 
 <script setup lang="ts">
-import { useDialogBox } from '@/composables/useDialogBox'
-import { useMessageToaster } from '@/composables/useMessageToaster'
 import type { RadioStationData } from '@/stores/radioStationStore'
 import { radioStationStore } from '@/stores/radioStationStore'
 import { useForm } from '@/composables/useForm'
-import { useImageFileInput } from '@/composables/useImageFileInput'
 
 import TextInput from '@/components/ui/form/TextInput.vue'
 import Btn from '@/components/ui/form/Btn.vue'
 import FormRow from '@/components/ui/form/FormRow.vue'
 import TextArea from '@/components/ui/form/TextArea.vue'
 import CheckBox from '@/components/ui/form/CheckBox.vue'
-import FileInput from '@/components/ui/form/FileInput.vue'
+import ArtworkField from '@/components/ui/form/ArtworkField.vue'
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 
-const { toastSuccess } = useMessageToaster()
-const { showConfirmDialog } = useDialogBox()
-
 const close = () => emit('close')
 
-const { data, isPristine, handleSubmit } = useForm<RadioStationData>({
+const { data, loading, handleSubmit, maybeClose } = useForm<RadioStationData>({
   initialValues: {
     name: '',
     logo: null,
     url: '',
+    homepage_url: null,
     description: '',
     is_public: false,
   },
-  onSubmit: async data => await radioStationStore.store(data),
-  onSuccess: (station: RadioStation) => {
-    close()
-    toastSuccess(`Station "${station.name}" added.`)
+  toast: {
+    loading: 'Adding station…',
+    success: (station: RadioStation) => `Station "${station.name}" added.`,
   },
+  onSubmit: async data => await radioStationStore.store(data),
+  onSuccess: close,
+  onClose: close,
 })
-
-const { onImageInputChange } = useImageFileInput({
-  onImageDataUrl: dataUrl => (data.logo = dataUrl),
-})
-
-const maybeClose = async () => {
-  if (isPristine() || await showConfirmDialog('Discard all changes?')) {
-    close()
-  }
-}
 </script>
+
+<style lang="postcss" scoped>
+@reference '@css/app.pcss';
+.description :deep(label) {
+  @apply flex-1 flex flex-col;
+}
+</style>

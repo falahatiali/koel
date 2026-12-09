@@ -1,9 +1,9 @@
 import { screen, waitFor } from '@testing-library/vue'
 import { ref } from 'vue'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
 import { playbackService } from '@/services/QueuePlaybackService'
-import { CurrentStreamableKey } from '@/symbols'
+import { CurrentStreamableKey } from '@/config/symbols'
 import { commonStore } from '@/stores/commonStore'
 import { playableStore } from '@/stores/playableStore'
 import { recentlyPlayedStore } from '@/stores/recentlyPlayedStore'
@@ -27,14 +27,14 @@ describe('footerPlayButton.vue', () => {
     h.createAudioPlayer()
 
     const toggleMock = h.mock(playbackService, 'toggle')
-    renderComponent(h.factory('song'))
+    renderComponent(h.factory('song').make())
 
     await h.user.click(screen.getByRole('button'))
 
     expect(toggleMock).toHaveBeenCalled()
   })
 
-  it.each<[string, MethodOf<typeof playableStore>, Album['id'] | Artist['id'] | Playlist['id']]>([
+  it.each<[string, MethodOf<typeof playableStore>, Album['id']]>([
     ['/albums/01K610ZFJGVTCVGZ0505464ZGR', 'fetchSongsForAlbum', '01K610ZFJGVTCVGZ0505464ZGR'],
     ['/artists/01K610ZFJGVTCVGZ0505464ZGR', 'fetchSongsForArtist', '01K610ZFJGVTCVGZ0505464ZGR'],
     ['/playlists/73a36cfd-4afd-48ae-b031-ae5488858375', 'fetchForPlaylist', '73a36cfd-4afd-48ae-b031-ae5488858375'],
@@ -42,7 +42,7 @@ describe('footerPlayButton.vue', () => {
     h.createAudioPlayer()
 
     commonStore.state.song_count = 10
-    const songs = h.factory('song', 3)
+    const songs = h.factory('song').make(3)
     const fetchMock = h.mock(playableStore, fetchMethod).mockResolvedValue(songs)
     const playMock = h.mock(playbackService, 'queueAndPlay')
     const goMock = h.mock(Router, 'go')
@@ -58,19 +58,15 @@ describe('footerPlayButton.vue', () => {
     })
   })
 
-  // @ts-ignore
-  it.each<[
-    string,
-      typeof playableStore | typeof recentlyPlayedStore,
-      MethodOf<typeof playableStore | typeof recentlyPlayedStore>,
-  ]>([
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- vitest it.each typing limitation
+  it.each<[string, any, string]>([
     ['/favorites', playableStore, 'fetchFavorites'],
     ['/recently-played', recentlyPlayedStore, 'fetch'],
   ])('initiates playback for %s', async (hash, store, fetchMethod) => {
     h.createAudioPlayer()
 
     commonStore.state.song_count = 10
-    const songs = h.factory('song', 3)
+    const songs = h.factory('song').make(3)
     const fetchMock = h.mock(store, fetchMethod).mockResolvedValue(songs)
     const playMock = h.mock(playbackService, 'queueAndPlay')
     const goMock = h.mock(Router, 'go')

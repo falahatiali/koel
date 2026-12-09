@@ -4,8 +4,9 @@ namespace App\Console\Commands\Admin;
 
 use App\Console\Commands\Concerns\AskForPassword;
 use App\Repositories\UserRepository;
+use App\Services\Auth\TokenManager;
+use App\Services\UserService;
 use Illuminate\Console\Command;
-use Illuminate\Contracts\Hashing\Hasher as Hash;
 
 class ChangePasswordCommand extends Command
 {
@@ -15,8 +16,11 @@ class ChangePasswordCommand extends Command
                             {email? : The user's email. If empty, will get the default admin user.}";
     protected $description = "Change a user's password";
 
-    public function __construct(private readonly Hash $hash, private readonly UserRepository $userRepository)
-    {
+    public function __construct(
+        private readonly UserRepository $userRepository,
+        private readonly UserService $userService,
+        private readonly TokenManager $tokenManager,
+    ) {
         parent::__construct();
     }
 
@@ -24,9 +28,7 @@ class ChangePasswordCommand extends Command
     {
         $email = $this->argument('email');
 
-        $user = $email
-            ? $this->userRepository->findOneByEmail($email)
-            : $this->userRepository->getFirstAdminUser();
+        $user = $email ? $this->userRepository->findOneByEmail($email) : $this->userRepository->getOrCreateFirstAdmin();
 
         if (!$user) {
             $this->error('The user account cannot be found.');
@@ -36,8 +38,8 @@ class ChangePasswordCommand extends Command
 
         $this->comment("Changing the user's password (ID: {$user->id}, email: $user->email)");
 
-        $user->password = $this->hash->make($this->askForPassword());
-        $user->save();
+        $this->userService->changePassword($user, $this->askForPassword());
+        $this->tokenManager->destroyTokens($user);
 
         $this->comment('Alrighty, the new password has been saved. Enjoy! 👌');
 

@@ -1,39 +1,51 @@
 import type { Reactive } from 'vue'
 import { reactive } from 'vue'
-import { differenceBy, merge, unionBy } from 'lodash'
+import { differenceBy, unionBy } from 'lodash-es'
 import { cache } from '@/services/cache'
 import { http } from '@/services/http'
-import { arrayify, use } from '@/utils/helpers'
+import { flattenParams } from '@/utils/helpers'
 import { logger } from '@/utils/logger'
+import { useVault } from '@/composables/useVault'
 import { playableStore as songStore } from '@/stores/playableStore'
 
 const UNKNOWN_ALBUM_NAME = 'Unknown Album'
 
-export type AlbumUpdateData = Pick<Album, 'name' | 'year' | 'cover'>
+export interface AlbumUpdateData {
+  name: Album['name']
+  year: Album['year']
+  cover?: Album['cover'] | null
+  description?: string
+  merge?: boolean
+}
 
-interface AlbumListPaginateParams extends Record<string, any> {
+interface AlbumListPaginateParams extends CursorPaginateParams<AlbumListSortField> {
   favorites_only: boolean
-  sort: AlbumListSortField
-  order: SortOrder
-  page: number
 }
 
 export const albumStore = {
-  vault: new Map<Album['id'], Album>(),
+  ...useVault<Album>(),
 
   state: reactive({
     albums: [] as Album[],
   }),
 
-  byId (id: Album['id']) {
-    return this.vault.get(id)
-  },
-
-  removeByIds (ids: Album['id'][]) {
-    this.state.albums = differenceBy(this.state.albums, ids.map(id => this.byId(id)), 'id')
+  removeByIds(ids: Album['id'][]) {
+    this.state.albums = differenceBy(
+      this.state.albums,
+      ids.map(id => this.byId(id)),
+      'id',
+    )
     ids.forEach(id => {
       this.vault.delete(id)
       cache.remove(['album', id])
+    })
+  },
+
+  syncArtistProperties(artist: Artist) {
+    this.vault.forEach(album => {
+      if (album.artist_id === artist.id) {
+        album.artist_name = artist.name
+      }
     })
   },
 
@@ -45,21 +57,29 @@ export const albumStore = {
     return album.name === UNKNOWN_ALBUM_NAME
   },
 
-  syncWithVault (albums: MaybeArray<Album>) {
-    return arrayify(albums).map(album => {
-      let local = this.vault.get(album.id)
-      local = reactive(local ? merge(local, album) : album)
-      this.vault.set(album.id, local)
+  async update(album: Album, data: AlbumUpdateData) {
+    const [updated] = this.syncWithVault(await http.put<Album>(`albums/${album.id}`, data))
+    cache.remove(['album.info', album.id, album.name])
+    this.state.albums = unionBy(this.state.albums, [updated], 'id')
 
-      return local
-    })
+    if (updated.id === album.id) {
+      songStore.syncAlbumProperties(album)
+    } else {
+      this.syncMergedAlbum(album, updated)
+    }
+
+    return updated
   },
 
-  async update (album: Album, data: AlbumUpdateData) {
-    const updated = await http.put<Album>(`albums/${album.id}`, data)
-    this.state.albums = unionBy(this.state.albums, this.syncWithVault(updated), 'id')
+  syncMergedAlbum(source: Album, target: Album) {
+    songStore.byAlbum(source).forEach(song => (song.album_id = target.id))
+    songStore.syncAlbumProperties(target)
 
-    songStore.syncAlbumProperties(album)
+    cache.remove(['album.songs', source.id])
+    cache.remove(['album.songs', target.id])
+    cache.remove(['artist-albums', target.artist_id])
+
+    this.removeByIds([source.id])
   },
 
   /**
@@ -69,7 +89,7 @@ export const albumStore = {
     return (await http.get<{ thumbnailUrl: string }>(`albums/${id}/thumbnail`)).thumbnailUrl
   },
 
-  async resolve (id: Album['id']) {
+  async resolve(id: Album['id']) {
     let album = this.byId(id)
 
     if (!album) {
@@ -85,14 +105,22 @@ export const albumStore = {
     return album
   },
 
-  async paginate (params: AlbumListPaginateParams) {
-    const resource = await http.get<PaginatorResource<Album>>(`albums?${new URLSearchParams(params).toString()}`)
-    this.state.albums = unionBy(this.state.albums, this.syncWithVault(resource.data), 'id')
-
-    return resource.links.next ? ++resource.meta.current_page : null
+  async search(keywords: string, favoritesOnly = false) {
+    const query = new URLSearchParams({ q: keywords, favorites_only: favoritesOnly ? '1' : '0' })
+    return this.syncWithVault(await http.get<Album[]>(`search/albums?${query}`))
   },
 
-  async fetchForArtist (artist: Artist | Artist['id']) {
+  async paginate(params: AlbumListPaginateParams) {
+    const query = new URLSearchParams(flattenParams(params))
+    query.set('cursor', params.cursor ?? '')
+
+    const resource = await http.get<CursorPaginatorResource<Album>>(`albums?${query}`)
+    this.state.albums = unionBy(this.state.albums, this.syncWithVault(resource.data), 'id')
+
+    return resource.meta.next_cursor
+  },
+
+  async fetchForArtist(artist: Artist | Artist['id']) {
     const id = typeof artist === 'string' ? artist : artist.id
 
     return this.syncWithVault(
@@ -100,7 +128,19 @@ export const albumStore = {
     )
   },
 
-  async toggleFavorite (album: Reactive<Album>) {
+  async favorite(albums: Reactive<Album>[]) {
+    albums.forEach(album => (album.favorite = true))
+
+    await http.post('favorites', { type: 'album', ids: albums.map(({ id }) => id) })
+  },
+
+  async undoFavorite(albums: Reactive<Album>[]) {
+    albums.forEach(album => (album.favorite = false))
+
+    await http.delete('favorites', { type: 'album', ids: albums.map(({ id }) => id) })
+  },
+
+  async toggleFavorite(album: Reactive<Album>) {
     // Don't wait for the HTTP response to update the status, just toggle right away.
     // We'll update the liked status again after the HTTP request.
     album.favorite = !album.favorite
@@ -113,16 +153,26 @@ export const albumStore = {
     album.favorite = Boolean(favorite)
   },
 
-  async removeCover (album: Album) {
-    await http.delete(`albums/${album.id}/cover`)
+  async rate(album: Reactive<Album>, rating: number) {
+    const previous = album.rating
+    album.rating = rating
 
-    use(this.byId(album.id), album => {
-      album.cover = ''
-      songStore.syncAlbumProperties(album)
-    })
+    try {
+      const updated = await http.put<Album>(`albums/${album.id}/rating`, { rating })
+
+      if (album.rating === rating) {
+        album.rating = updated.rating
+      }
+    } catch (error) {
+      if (album.rating === rating) {
+        album.rating = previous
+      }
+
+      throw error
+    }
   },
 
-  reset () {
+  reset() {
     this.vault.clear()
     this.state.albums = []
   },

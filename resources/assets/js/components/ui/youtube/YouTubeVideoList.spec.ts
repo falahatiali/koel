@@ -1,34 +1,45 @@
 import { screen, waitFor } from '@testing-library/vue'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
 import { youTubeService } from '@/services/youTubeService'
-import Btn from '@/components/ui/form/Btn.vue'
 import YouTubeVideo from '@/components/ui/youtube/YouTubeVideoItem.vue'
 import Component from './YouTubeVideoList.vue'
 
-describe('youTubeVideoList.vue', () => {
+describe('youTubeVideoList', () => {
   const h = createHarness()
 
-  it('functions', async () => {
-    const song = h.factory('song')
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
 
-    const searchMock = h.mock(youTubeService, 'searchVideosBySong').mockResolvedValueOnce({
-      nextPageToken: 'foo',
-      items: h.factory('you-tube-video', 5),
-    }).mockResolvedValueOnce({
-      nextPageToken: 'bar',
-      items: h.factory('you-tube-video', 3),
-    })
+  it('loads initial results and loads more on scroll', async () => {
+    let intersectionCallback: IntersectionObserverCallback
+
+    vi.stubGlobal(
+      'IntersectionObserver',
+      vi.fn().mockImplementation(function (cb: IntersectionObserverCallback) {
+        intersectionCallback = cb
+        return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() }
+      }),
+    )
+
+    const song = h.factory('song').make()
+
+    const searchMock = h
+      .mock(youTubeService, 'searchVideosBySong')
+      .mockResolvedValueOnce({
+        nextPageToken: 'foo',
+        items: h.factory('you-tube-video').make(5),
+      })
+      .mockResolvedValueOnce({
+        nextPageToken: '',
+        items: h.factory('you-tube-video').make(3),
+      })
 
     h.render(Component, {
-      props: {
-        song,
-      },
+      props: { song },
       global: {
-        stubs: {
-          Btn,
-          YouTubeVideo,
-        },
+        stubs: { YouTubeVideo },
       },
     })
 
@@ -37,7 +48,8 @@ describe('youTubeVideoList.vue', () => {
       expect(screen.getAllByRole('listitem')).toHaveLength(5)
     })
 
-    await h.user.click(screen.getByRole('button', { name: 'Load More' }))
+    // Simulate the sentinel becoming visible (infinite scroll trigger)
+    intersectionCallback!([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver)
 
     await waitFor(() => {
       expect(searchMock).toHaveBeenNthCalledWith(2, song, 'foo')

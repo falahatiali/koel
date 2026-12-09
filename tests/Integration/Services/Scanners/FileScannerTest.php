@@ -58,10 +58,34 @@ class FileScannerTest extends TestCase
             'mtime' => filemtime(test_path('songs/full.mp3')),
             'albumartist' => '',
             'year' => 2015,
+            'mime_type' => 'audio/mpeg',
+            'file_size' => 72_081,
         ];
 
         self::assertArraySubset($expectedData, $info->toArray());
         self::assertEqualsWithDelta(10, $info->length, 0.1);
+    }
+
+    #[Test]
+    public function getMusicBrainzIdsFromVorbisComments(): void
+    {
+        $info = $this->scanner->scan(test_path('songs/full-vorbis-comments.flac'));
+
+        self::assertSame('11111111-1111-1111-1111-111111111111', $info->mbid);
+        self::assertSame('22222222-2222-2222-2222-222222222222', $info->albumMbid);
+        self::assertSame('33333333-3333-3333-3333-333333333333', $info->artistMbid);
+        self::assertSame('44444444-4444-4444-4444-444444444444', $info->albumArtistMbid);
+    }
+
+    #[Test]
+    public function getNoMusicBrainzIdsFromUntaggedFile(): void
+    {
+        $info = $this->scanner->scan(test_path('songs/full.mp3'));
+
+        self::assertNull($info->mbid);
+        self::assertNull($info->albumMbid);
+        self::assertNull($info->artistMbid);
+        self::assertNull($info->albumArtistMbid);
     }
 
     #[Test]
@@ -88,6 +112,9 @@ class FileScannerTest extends TestCase
             ],
             'path' => realpath($flacPath),
             'mtime' => filemtime($flacPath),
+            'year' => 2015,
+            'mime_type' => 'audio/flac',
+            'file_size' => 532_201,
         ];
 
         self::assertArraySubset($expectedData, $info->toArray());
@@ -125,6 +152,54 @@ class FileScannerTest extends TestCase
     }
 
     #[Test]
+    public function prefersSyncedLyricsOverUnsynchronisedLyrics(): void
+    {
+        $path = test_path('songs/blank.mp3');
+
+        $analyzed = [
+            'filenamepath' => $path,
+            'id3v2' => [
+                'SYLT' => [
+                    ['timestampformat' => 2, 'lyrics' => [['data' => 'Synced', 'timestamp' => 0]]],
+                ],
+            ],
+            'tags' => ['id3v2' => ['unsynchronised_lyric' => ['Plain lyrics']]],
+            'playtime_seconds' => 100,
+        ];
+
+        $this->swap(getID3::class, Mockery::mock(getID3::class, [
+            'CopyTagsToComments' => $analyzed,
+            'analyze' => $analyzed,
+        ]));
+
+        self::assertSame('[00:00.00]Synced', app(FileScanner::class)->scan($path)->lyrics);
+    }
+
+    #[Test]
+    public function fallsBackToUnsynchronisedLyricsWhenSyltUsesFrameTimestamps(): void
+    {
+        $path = test_path('songs/blank.mp3');
+
+        $analyzed = [
+            'filenamepath' => $path,
+            'id3v2' => [
+                'SYLT' => [
+                    ['timestampformat' => 1, 'lyrics' => [['data' => 'Synced', 'timestamp' => 1]]],
+                ],
+            ],
+            'tags' => ['id3v2' => ['unsynchronised_lyric' => ['Plain lyrics']]],
+            'playtime_seconds' => 100,
+        ];
+
+        $this->swap(getID3::class, Mockery::mock(getID3::class, [
+            'CopyTagsToComments' => $analyzed,
+            'analyze' => $analyzed,
+        ]));
+
+        self::assertSame('Plain lyrics', app(FileScanner::class)->scan($path)->lyrics);
+    }
+
+    #[Test]
     public function htmlEntities(): void
     {
         $path = test_path('songs/blank.mp3');
@@ -142,13 +217,10 @@ class FileScannerTest extends TestCase
             'playtime_seconds' => 100,
         ];
 
-        $this->swap(
-            getID3::class,
-            Mockery::mock(getID3::class, [
-                'CopyTagsToComments' => $analyzed,
-                'analyze' => $analyzed,
-            ])
-        );
+        $this->swap(getID3::class, Mockery::mock(getID3::class, [
+            'CopyTagsToComments' => $analyzed,
+            'analyze' => $analyzed,
+        ]));
 
         /** @var FileScanner $fileScanner */
         $fileScanner = app(FileScanner::class);

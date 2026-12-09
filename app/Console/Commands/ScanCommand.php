@@ -3,10 +3,13 @@
 namespace App\Console\Commands;
 
 use App\Enums\ScanEvent;
+use App\Exceptions\InvalidScanTagsException;
 use App\Models\Setting;
 use App\Models\User;
+use App\Repositories\UserRepository;
 use App\Services\Scanners\DirectoryScanner;
 use App\Services\Scanners\WatchRecordScanner;
+use App\Services\SettingService;
 use App\Values\Scanning\ScanConfiguration;
 use App\Values\Scanning\ScanResult;
 use App\Values\WatchRecord\InotifyWatchRecord;
@@ -15,7 +18,6 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Symfony\Component\Console\Helper\ProgressBar;
-use Symfony\Component\Finder\Finder;
 
 class ScanCommand extends Command
 {
@@ -25,16 +27,20 @@ class ScanCommand extends Command
         {--P|private : Whether to make the newly scanned songs private to the user.}
         {--V|verbose : Show more details about the scanning process
         {--I|ignore=* : The comma-separated tags to ignore (exclude) from scanning}
-        {--F|force : Force re-scanning even unchanged files}';
+        {--only=* : The comma-separated tags to scan, ignoring all others}
+        {--F|force : Force re-scanning even unchanged files}
+        {--J|jobs= : Number of parallel worker processes}';
 
     protected $description = 'Scan for songs in the configured directory.';
 
-    private ?string $mediaPath;
+    private string $mediaPath;
     private ProgressBar $progressBar;
 
     public function __construct(
         private readonly DirectoryScanner $directoryScanner,
         private readonly WatchRecordScanner $watchRecordScanner,
+        private readonly UserRepository $userRepository,
+        private readonly SettingService $settingService,
     ) {
         parent::__construct();
     }
@@ -54,14 +60,28 @@ class ScanCommand extends Command
             return self::INVALID;
         }
 
+        if (!Setting::get('media_path') && !$this->input->isInteractive()) {
+            $this->components->error("Media path hasn't been configured. Run this command interactively to set it up.");
+
+            return self::INVALID;
+        }
+
+        try {
+            $ignoredTags = ScanConfiguration::resolveIgnoredTags($this->option('ignore'), $this->option('only'));
+        } catch (InvalidScanTagsException $e) {
+            $this->components->error($e->getMessage());
+
+            return self::INVALID;
+        }
+
         $this->mediaPath = $this->getMediaPath();
 
         $config = ScanConfiguration::make(
             owner: $this->getOwner(),
             // When scanning via CLI, the songs should be public by default, unless explicitly specified otherwise.
             makePublic: !$this->option('private'),
-            ignores: collect($this->option('ignore'))->sort()->values()->all(),
-            force: $this->option('force')
+            ignores: $ignoredTags,
+            force: $this->option('force'),
         );
 
         $record = $this->argument('record');
@@ -80,27 +100,32 @@ class ScanCommand extends Command
      */
     private function scanMediaPath(ScanConfiguration $config): void
     {
-        $this->directoryScanner->on(ScanEvent::PATHS_GATHERED, function (Finder $files): void {
-            $this->progressBar = new ProgressBar($this->output, $files->count());
+        $this->directoryScanner->on(ScanEvent::PATHS_GATHERED, function (int $pathCount): void {
+            $this->progressBar = new ProgressBar($this->output, $pathCount);
         });
 
         $this->directoryScanner->on(ScanEvent::SCAN_PROGRESS, [$this, 'onScanProgress']);
 
-        $this->components->info('Scanning ' . $this->mediaPath);
+        $jobs = (int) ($this->option('jobs') ?: config('koel.scan.jobs', 4));
+        $jobs = max(1, $jobs);
+
+        $this->components->info(
+            $jobs > 1 ? "Scanning $this->mediaPath with $jobs parallel workers." : "Scanning $this->mediaPath",
+        );
 
         if ($config->ignores) {
             $this->components->info('Ignoring tag(s): ' . implode(', ', $config->ignores));
         }
 
-        $results = $this->directoryScanner->scan((string) Setting::get('media_path'), $config);
+        $summary = $this->directoryScanner->scan((string) Setting::get('media_path'), $config, $jobs);
 
         $this->newLine(2);
         $this->components->info('Scanning completed!');
 
         $this->components->bulletList([
-            "<fg=green>{$results->success()->count()}</> new or updated song(s)",
-            "<fg=yellow>{$results->skipped()->count()}</> unchanged song(s)",
-            "<fg=red>{$results->error()->count()}</> invalid file(s)",
+            "<fg=green>{$summary->successCount}</> new or updated song(s)",
+            "<fg=yellow>{$summary->skippedCount}</> unchanged song(s)",
+            "<fg=red>{$summary->errorCount}</> invalid file(s)",
         ]);
     }
 
@@ -130,10 +155,10 @@ class ScanCommand extends Command
         $path = trim(Str::replaceFirst($this->mediaPath, '', $result->path), DIRECTORY_SEPARATOR);
 
         $this->components->twoColumnDetail($path, match (true) {
-            $result->isSuccess() => "<fg=green>OK</>",
-            $result->isSkipped() => "<fg=yellow>SKIPPED</>",
-            $result->isError() => "<fg=red>ERROR</>",
-            default => throw new RuntimeException("Unknown scan result type: {$result->type->value}")
+            $result->isSuccess() => '<fg=green>OK</>',
+            $result->isSkipped() => '<fg=yellow>SKIPPED</>',
+            $result->isError() => '<fg=red>ERROR</>',
+            default => throw new RuntimeException("Unknown scan result type: {$result->type->value}"),
         });
 
         if ($result->isError()) {
@@ -155,14 +180,11 @@ class ScanCommand extends Command
             $path = $this->ask('Absolute path to your media directory');
 
             if (File::isDirectory($path) && File::isReadable($path)) {
-                Setting::set('media_path', $path);
-                break;
+                return $this->settingService->updateMediaPath($path);
             }
 
             $this->error('The path does not exist or is not readable. Try again.');
         }
-
-        return $path;
     }
 
     private function getOwner(): User
@@ -170,6 +192,7 @@ class ScanCommand extends Command
         $specifiedOwner = $this->option('owner');
 
         if ($specifiedOwner) {
+            /** @var User $user */
             $user = User::query()->findOr($specifiedOwner, function () use ($specifiedOwner): never {
                 $this->components->error("User with ID $specifiedOwner does not exist.");
                 exit(self::INVALID);
@@ -180,10 +203,10 @@ class ScanCommand extends Command
             return $user;
         }
 
-        $user = User::firstAdmin();
+        $user = $this->userRepository->getOrCreateFirstAdmin();
 
         $this->components->warn(
-            "No song owner specified. Setting the first admin ($user->name, ID {$user->id}) as owner."
+            "No song owner specified. Setting the first admin ($user->name, ID {$user->id}) as owner.",
         );
 
         return $user;

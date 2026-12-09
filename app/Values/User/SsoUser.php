@@ -6,7 +6,7 @@ use Illuminate\Http\Request;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
 use Webmozart\Assert\Assert;
 
-final class SsoUser
+final readonly class SsoUser
 {
     private function __construct(
         public string $provider,
@@ -45,6 +45,6 @@ final class SsoUser
 
     public static function assertValidProvider(string $provider): void
     {
-        Assert::oneOf($provider, ['Google', 'Reverse Proxy']);
+        Assert::oneOf($provider, ['Google', 'OpenID Connect', 'Reverse Proxy']);
     }
 }

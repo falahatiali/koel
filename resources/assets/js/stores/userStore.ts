@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
-import { differenceBy, merge } from 'lodash'
+import { differenceBy } from 'lodash-es'
 import { http } from '@/services/http'
-import { arrayify } from '@/utils/helpers'
+import { useVault } from '@/composables/useVault'
 
 type UserFormData = Pick<User, 'name' | 'email' | 'role'>
 
@@ -14,55 +14,41 @@ export interface UpdateUserData extends UserFormData {
 }
 
 export const userStore = {
-  vault: new Map<User['id'], User>(),
+  ...useVault<User>(),
 
   state: reactive({
     users: [] as User[],
     current: null! as CurrentUser,
   }),
 
-  syncWithVault (users: MaybeArray<User>) {
-    return arrayify(users).map(user => {
-      let local = this.byId(user.id)
-      local = reactive(local ? merge(local, user) : user)
-      this.vault.set(user.id, local)
-
-      return local
-    })
-  },
-
-  init (currentUser: CurrentUser) {
+  init(currentUser: CurrentUser) {
     this.state.users = this.syncWithVault(currentUser)
     this.state.current = this.state.users[0] as CurrentUser
   },
 
-  async fetch () {
+  async fetch() {
     this.state.users = this.syncWithVault(await http.get<User[]>('users'))
   },
 
-  byId (id: User['id']) {
-    return this.vault.get(id)
-  },
-
-  get current () {
+  get current() {
     return this.state.current as CurrentUser
   },
 
-  async store (data: CreateUserData) {
+  async store(data: CreateUserData) {
     const user = await http.post<User>('users', data)
     this.add(user)
     return this.byId(user.id)
   },
 
-  add (user: MaybeArray<User>) {
+  add(user: MaybeArray<User>) {
     this.state.users.push(...this.syncWithVault(user))
   },
 
-  async update (user: User, data: UpdateUserData) {
+  async update(user: User, data: UpdateUserData) {
     this.syncWithVault(await http.put<User>(`users/${user.id}`, data))
   },
 
-  async destroy (user: User) {
+  async destroy(user: User) {
     await http.delete(`users/${user.id}`)
     this.remove(user)
 
@@ -86,8 +72,14 @@ export const userStore = {
     // I sometimes wish I'd never been born at all
   },
 
-  remove (user: User) {
+  remove(user: User) {
     this.state.users = differenceBy(this.state.users, [user], 'id')
     this.vault.delete(user.id)
+  },
+
+  async regenerateSubsonicApiKey() {
+    const updated = await http.post<CurrentUser>('me/subsonic-api-key/regenerate')
+    this.state.current.subsonic_api_key = updated.subsonic_api_key
+    return updated.subsonic_api_key
   },
 }

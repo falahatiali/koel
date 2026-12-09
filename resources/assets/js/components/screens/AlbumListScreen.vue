@@ -5,26 +5,28 @@
         Albums
         <template #controls>
           <div class="flex gap-2">
-            <Btn
-              v-koel-tooltip
-              :title="preferences.albums_favorites_only ? 'Show all' : 'Show favorites only'"
-              class="border border-white/10"
-              transparent
-              @click.prevent="toggleFavoritesOnly"
-            >
-              <Icon
-                :icon="preferences.albums_favorites_only ? faStar : faEmptyStar"
-                :class="preferences.albums_favorites_only && 'text-k-highlight'"
-              />
-            </Btn>
+            <FavoritesOnlyToggle :active="preferences.albums_favorites_only" @toggle="toggleFavoritesOnly" />
 
             <AlbumListSorter
+              v-if="preferences.albums_view_mode !== 'table'"
               :field="preferences.albums_sort_field"
               :order="preferences.albums_sort_order"
               @sort="sort"
             />
 
-            <ViewModeSwitch v-model="preferences.albums_view_mode" />
+            <ListFilter :icon="faSearch" label="Search" />
+
+            <ViewModeSwitch v-model="preferences.albums_view_mode" secondary="table" />
+            <button
+              v-koel-tooltip
+              :disabled="loading"
+              class="px-3.5 py-2 border rounded-md border-k-fg-10 disabled:opacity-50"
+              title="Reload"
+              type="button"
+              @click.prevent="reload"
+            >
+              <Icon :icon="faRotateRight" />
+            </button>
           </div>
         </template>
       </ScreenHeader>
@@ -35,122 +37,137 @@
         <Icon :icon="faCompactDisc" />
       </template>
       No albums found.
-      <span v-if="currentUserCan.manageSettings()" class="secondary block">
-        Have you set up your library yet?
-      </span>
+      <EmptyLibraryHint />
     </ScreenEmptyState>
 
-    <div v-else ref="gridContainer" v-koel-overflow-fade class="-m-6 overflow-auto">
-      <GridListView ref="grid" :view-mode="preferences.albums_view_mode" data-testid="album-grid">
-        <template v-if="showSkeletons">
-          <AlbumCardSkeleton v-for="i in 10" :key="i" :layout="itemLayout" />
-        </template>
-        <template v-else>
-          <AlbumCard
-            v-for="album in albums"
-            :key="album.id"
-            :album
-            :layout="itemLayout"
-            :show-release-year="preferences.albums_sort_field === 'year'"
-          />
-          <ToTopButton />
-        </template>
-      </GridListView>
-    </div>
+    <ScreenEmptyState v-else-if="noFavoriteAlbums">
+      <template #icon>
+        <Icon :icon="faCompactDisc" />
+      </template>
+      No favorite albums.
+    </ScreenEmptyState>
+
+    <ScreenEmptyState v-else-if="filtering && !searching && !shownAlbums.length">
+      <template #icon>
+        <Icon :icon="faCompactDisc" />
+      </template>
+      No matching albums.
+    </ScreenEmptyState>
+
+    <template v-else>
+      <div
+        v-if="showingSkeletons && preferences.albums_view_mode === 'table'"
+        class="-m-6 flex flex-col"
+        role="status"
+        aria-busy="true"
+        aria-label="Loading"
+      >
+        <AlbumTableRowSkeleton v-for="i in 12" :key="i" />
+      </div>
+      <div
+        v-else-if="showingSkeletons"
+        class="grid gap-5 p-6"
+        :style="{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }"
+        role="status"
+        aria-busy="true"
+        aria-label="Loading"
+      >
+        <AlbumCardSkeleton v-for="i in 10" :key="i" />
+      </div>
+      <div class="-m-6 flex-1 flex flex-col min-h-0" v-else>
+        <AlbumTable
+          v-if="preferences.albums_view_mode === 'table'"
+          :albums="shownAlbums"
+          :loading-more="loadingMore && !filtering"
+          :field="preferences.albums_sort_field"
+          :order="preferences.albums_sort_order"
+          @sort="sort"
+          @toggle-favorite="toggleFavorite"
+          @scrolled-to-end="fetchMoreUnlessFiltering"
+        />
+        <AlbumGrid
+          v-else
+          ref="grid"
+          :albums="shownAlbums"
+          :loading-more="loadingMore && !filtering"
+          :show-release-year="preferences.albums_sort_field === 'year'"
+          @scrolled-to-end="fetchMoreUnlessFiltering"
+        />
+      </div>
+    </template>
   </ScreenBase>
 </template>
 
 <script lang="ts" setup>
-import { faStar as faEmptyStar } from '@fortawesome/free-regular-svg-icons'
-import { faCompactDisc, faStar } from '@fortawesome/free-solid-svg-icons'
-import { computed, nextTick, onMounted, ref, toRef } from 'vue'
+import { faCompactDisc, faSearch, faRotateRight } from '@fortawesome/free-solid-svg-icons'
+import { computed, onMounted, ref, toRef } from 'vue'
 import { albumStore } from '@/stores/albumStore'
 import { commonStore } from '@/stores/commonStore'
 import { preferenceStore as preferences } from '@/stores/preferenceStore'
-import { useErrorHandler } from '@/composables/useErrorHandler'
-import { useInfiniteScroll } from '@/composables/useInfiniteScroll'
-import { usePolicies } from '@/composables/usePolicies'
+import { useCursorPaginatedList } from '@/composables/useCursorPaginatedList'
+import { useServerListSearch } from '@/composables/useServerListSearch'
 
-import AlbumCard from '@/components/album/AlbumCard.vue'
 import AlbumCardSkeleton from '@/components/ui/album-artist/ArtistAlbumCardSkeleton.vue'
+import AlbumGrid from '@/components/album/AlbumGrid.vue'
+import AlbumTable from '@/components/album/AlbumTable.vue'
+import AlbumTableRowSkeleton from '@/components/album/AlbumTableRowSkeleton.vue'
 import ScreenHeader from '@/components/ui/ScreenHeader.vue'
+import ListFilter from '@/components/ui/ListFilter.vue'
+import FavoritesOnlyToggle from '@/components/ui/FavoritesOnlyToggle.vue'
 import ViewModeSwitch from '@/components/ui/ViewModeSwitch.vue'
 import ScreenEmptyState from '@/components/ui/ScreenEmptyState.vue'
 import ScreenBase from '@/components/screens/ScreenBase.vue'
-import GridListView from '@/components/ui/GridListView.vue'
 import AlbumListSorter from '@/components/album/AlbumListSorter.vue'
-import Btn from '@/components/ui/form/Btn.vue'
+import EmptyLibraryHint from '@/components/ui/EmptyLibraryHint.vue'
 
-const { currentUserCan } = usePolicies()
-
-const gridContainer = ref<HTMLDivElement>()
-const grid = ref<InstanceType<typeof GridListView>>()
+const grid = ref<InstanceType<typeof AlbumGrid>>()
 const albums = toRef(albumStore.state, 'albums')
 
-const loading = ref(false)
-const page = ref<number | null>(1)
+const {
+  loading,
+  displayedItems: displayedAlbums,
+  noFavorites: noFavoriteAlbums,
+  showSkeletons,
+  loadingMore,
+  fetchMore: fetchAlbums,
+  reload,
+  sort,
+  toggleFavoritesOnly,
+} = useCursorPaginatedList({
+  store: albumStore,
+  items: albums,
+  favoritesOnly: toRef(preferences, 'albums_favorites_only'),
+  sortField: toRef(preferences, 'albums_sort_field'),
+  sortOrder: toRef(preferences, 'albums_sort_order'),
+  onReset: () => grid.value?.scrollToTop(),
+})
 
 const libraryEmpty = computed(() => commonStore.state.song_length === 0)
 
-const itemLayout = computed<CardLayout>(
-  () => preferences.albums_view_mode === 'thumbnails' ? 'full' : 'compact',
+const {
+  filtering,
+  results: matchingAlbums,
+  searching,
+} = useServerListSearch(
+  keywords => albumStore.search(keywords, preferences.albums_favorites_only),
+  () => preferences.albums_favorites_only,
 )
 
-const moreAlbumsAvailable = computed(() => page.value !== null)
-const showSkeletons = computed(() => loading.value && albums.value.length === 0)
+const shownAlbums = computed(() => (filtering.value ? matchingAlbums.value : displayedAlbums.value))
 
-const fetchAlbums = async () => {
-  if (loading.value || !moreAlbumsAvailable.value) {
-    return
+const showingSkeletons = computed(() => showSkeletons.value || searching.value)
+
+const fetchMoreUnlessFiltering = () => {
+  if (!filtering.value) {
+    fetchAlbums()
   }
-
-  loading.value = true
-
-  page.value = await albumStore.paginate({
-    favorites_only: preferences.albums_favorites_only,
-    page: page!.value || 1,
-    sort: preferences.albums_sort_field,
-    order: preferences.albums_sort_order,
-  })
-
-  loading.value = false
 }
 
-const { ToTopButton, makeScrollable } = useInfiniteScroll(gridContainer, async () => await fetchAlbums())
+const toggleFavorite = (album: Album) => albumStore.toggleFavorite(album)
 
-const resetState = async () => {
-  page.value = 1
-
-  albumStore.reset()
-  await grid.value?.scrollToTop()
-}
-
-const sort = async (field: AlbumListSortField, order: SortOrder) => {
-  preferences.albums_sort_field = field
-  preferences.albums_sort_order = order
-
-  await resetState()
-  await nextTick()
-  await fetchAlbums()
-}
-
-const toggleFavoritesOnly = async () => {
-  preferences.albums_favorites_only = !preferences.albums_favorites_only
-
-  await resetState()
-  await nextTick()
-  await fetchAlbums()
-}
-
-onMounted(async () => {
-  if (libraryEmpty.value) {
-    return
-  }
-
-  try {
-    await makeScrollable()
-  } catch (error: unknown) {
-    useErrorHandler().handleHttpError(error)
+onMounted(() => {
+  if (!libraryEmpty.value) {
+    fetchAlbums()
   }
 })
 </script>

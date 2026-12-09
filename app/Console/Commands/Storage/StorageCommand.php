@@ -27,12 +27,13 @@ class StorageCommand extends Command
                 'local' => 'This server',
                 's3' => 'Amazon S3 or compatible services (DO Spaces, Cloudflare R2, etc.)',
                 'dropbox' => 'Dropbox',
+                'webdav' => 'WebDAV (NextCloud, ownCloud, etc.)',
             ];
 
             $driver = $this->choice(
                 'Where do you want to store your media files?',
                 $choices,
-                config('koel.storage_driver')
+                config('koel.storage_driver'),
             );
         } else {
             $driver = 'local';

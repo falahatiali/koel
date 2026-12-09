@@ -1,5 +1,5 @@
-import type { Mock } from 'vitest'
-import { describe, expect, it, vi } from 'vitest'
+import type { Mock } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { fireEvent, screen } from '@testing-library/vue'
 import { createHarness } from '@/__tests__/TestHarness'
 import { playbackService } from '@/services/RadioPlaybackService'
@@ -9,11 +9,13 @@ import { assertOpenContextMenu } from '@/__tests__/assertions'
 import RadioStationContextMenu from '@/components/radio/RadioStationContextMenu.vue'
 import Component from './RadioStationCard.vue'
 
-describe('radioStationCard.vue', () => {
+vi.mock('@/composables/useContextMenu')
+
+describe('radioStationCard', () => {
   const h = createHarness()
 
   const createRadioStation = (overrides: Partial<RadioStation> = {}): RadioStation => {
-    return h.factory('radio-station', {
+    return h.factory('radio-station').make({
       id: '----',
       name: 'Beethoven Goes Metal',
       url: 'https://beet.stream/metal',
@@ -30,7 +32,7 @@ describe('radioStationCard.vue', () => {
 
     const render = h.render(Component, {
       props: {
-        station: station || createRadioStation(),
+        station,
       },
       global: {
         stubs: {
@@ -45,45 +47,36 @@ describe('radioStationCard.vue', () => {
     }
   }
 
-  it('renders with stopped state', () => expect(renderComponent().html()).toMatchSnapshot())
-
-  it('renders with playing state', () => {
-    const station = createRadioStation({ playback_state: 'Playing' })
-    expect(renderComponent(station).html()).toMatchSnapshot()
-  })
-
-  it('plays', async () => {
+  it('plays on thumbnail click', async () => {
     h.createAudioPlayer()
-
     const playMock = h.mock(playbackService, 'play')
     const { station } = renderComponent()
 
-    await h.user.click(screen.getByTitle('Play/pause Beethoven Goes Metal'))
+    await h.user.click(screen.getByRole('button', { name: 'Play Beethoven Goes Metal' }))
 
     expect(playMock).toHaveBeenCalledWith(station)
   })
 
   it('requests context menu', async () => {
-    vi.mock('@/composables/useContextMenu')
     const { openContextMenu } = useContextMenu()
     const { station } = renderComponent()
-    await h.trigger(screen.getByTestId('radio-station-card'), 'contextMenu')
+    await h.trigger(screen.getByTestId('artist-album-card'), 'contextMenu')
 
     await assertOpenContextMenu(openContextMenu as Mock, RadioStationContextMenu, { station })
   })
 
-  it('if favorite, has a Favorite icon button that undoes favorite state', async () => {
-    const album = createRadioStation({ favorite: true })
+  it('shows favorite button when favorited', async () => {
+    const station = createRadioStation({ favorite: true })
     const toggleMock = h.mock(radioStationStore, 'toggleFavorite')
-    renderComponent(album)
+    renderComponent(station)
 
     await fireEvent(screen.getByTestId('favorite-button'), new CustomEvent('toggle'))
 
-    expect(toggleMock).toHaveBeenCalledWith(album)
+    expect(toggleMock).toHaveBeenCalledWith(station)
   })
 
-  it('if not favorite, does not have a Favorite icon button', async () => {
+  it('does not show favorite button when not favorited', () => {
     renderComponent()
-    expect(screen.queryByRole('button', { name: 'Undo Favorite' })).toBeNull()
+    expect(screen.queryByTestId('favorite-button')).toBeNull()
   })
 })

@@ -1,10 +1,7 @@
 <template>
-  <SideSheetButton
-    v-koel-tooltip.left
-    :title="shouldNotifyNewVersion ? 'New version available!' : 'About Koel'"
-    @click.prevent="openAboutKoelModal"
-  >
+  <SideSheetButton v-koel-tooltip.left @click.prevent="openAboutKoelModal">
     <Icon :icon="faInfoCircle" />
+    <span class="sr-only">{{ shouldNotifyNewVersion ? 'New version available!' : `About ${appName}` }}</span>
     <span
       v-if="shouldNotifyNewVersion"
       class="absolute w-[10px] aspect-square right-px top-px rounded-full bg-k-highlight"
@@ -15,12 +12,18 @@
 
 <script lang="ts" setup>
 import { faInfoCircle } from '@fortawesome/free-solid-svg-icons'
-import { eventBus } from '@/utils/eventBus'
+import { defineAsyncComponent } from '@/utils/helpers'
 import { useNewVersionNotification } from '@/composables/useNewVersionNotification'
+import { useBranding } from '@/composables/useBranding'
+import { useModal } from '@/composables/useModal'
 
 import SideSheetButton from '@/components/layout/main-wrapper/side-sheet/SideSheetButton.vue'
 
-const { shouldNotifyNewVersion } = useNewVersionNotification()
+const AboutKoelModal = defineAsyncComponent(() => import('@/components/meta/AboutKoelModal.vue'))
+const { openModal } = useModal()
 
-const openAboutKoelModal = () => eventBus.emit('MODAL_SHOW_ABOUT_KOEL')
+const { shouldNotifyNewVersion } = useNewVersionNotification()
+const { name: appName } = useBranding()
+
+const openAboutKoelModal = () => openModal<'ABOUT_KOEL'>(AboutKoelModal)
 </script>

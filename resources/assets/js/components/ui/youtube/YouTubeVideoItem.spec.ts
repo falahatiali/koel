@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { screen } from '@testing-library/vue'
 import { createHarness } from '@/__tests__/TestHarness'
 import { youTubeService } from '@/services/youTubeService'
@@ -34,8 +34,6 @@ describe('youTubeVideoItem.vue', () => {
       video,
     }
   }
-
-  it('renders', () => expect(renderComponent().html()).toMatchSnapshot())
 
   it('plays', async () => {
     const mock = h.mock(youTubeService, 'play')

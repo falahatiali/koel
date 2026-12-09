@@ -28,7 +28,10 @@ const closeVolumeSlider = () => (showingVolumeSlider.value = false)
 
 const state = inject<RemoteState>('state')
 
-watch(() => state?.volume, volume => volumeSlider.value?.noUiSlider?.set(volume || DEFAULT_VOLUME))
+watch(
+  () => state?.volume,
+  volume => volumeSlider.value?.noUiSlider?.set(volume || DEFAULT_VOLUME),
+)
 
 onMounted(() => {
   noUISlider.create(volumeSlider.value!, {
@@ -62,7 +65,7 @@ onMounted(() => {
   }
 
   .noUi-target {
-    background: var(--color-text-primary);
+    background: color-mix(in srgb, var(--color-fg), transparent 80%);
     border-radius: 4px;
     border: 0;
     box-shadow: none;
@@ -70,7 +73,6 @@ onMounted(() => {
   }
 
   .noUi-base {
-    height: calc(100% - 16px);
     border-radius: 4px;
   }
 
@@ -83,8 +85,8 @@ onMounted(() => {
     height: 16px;
     border-radius: 50%;
     border: 0;
-    left: -12px;
-    top: 0;
+    top: -8px;
+    right: -4px;
     background: var(--color-highlight);
     box-shadow: none;
 
@@ -95,7 +97,7 @@ onMounted(() => {
   }
 
   .noUi-connect {
-    background: transparent;
+    background: var(--color-fg);
     box-shadow: none;
   }
 }

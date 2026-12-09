@@ -1,3 +1,7 @@
+---
+description: Full-text instant search powered by Laravel Scout with support for TNTSearch, Algolia, and Meilisearch.
+---
+
 # Instant Search
 
 Powered by [Laravel Scout](https://github.com/laravel/scout), Koel provides an instant search feature that performs full-text,
@@ -42,5 +46,5 @@ There's literally nothing you need to do to keep the index up to date.
 
 ## Usage
 
-To use the instant search, simply start typing in the search box at the top left of the screen or pressing <kbd>F</kbd>.
+To use the instant search, simply start typing in the search box at the top left of the screen or press <kbd>F</kbd>.
 You'll see the results appear as you type.

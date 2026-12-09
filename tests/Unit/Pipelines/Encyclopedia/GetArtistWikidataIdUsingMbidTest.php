@@ -30,10 +30,7 @@ class GetArtistWikidataIdUsingMbidTest extends TestCase
 
         $mock = self::createNextClosureMock('Q461269');
 
-        (new GetArtistWikidataIdUsingMbid(new MusicBrainzConnector()))(
-            'sample-mbid',
-            static fn ($args) => $mock->next($args) // @phpstan-ignore-line
-        );
+        (new GetArtistWikidataIdUsingMbid(app(MusicBrainzConnector::class)))('sample-mbid', $mock->next(...)); // @phpstan-ignore-line
 
         Saloon::assertSent(static function (GetArtistUrlRelationshipsRequest $request): bool {
             self::assertSame(['inc' => 'url-rels'], $request->query()->all());
@@ -43,7 +40,7 @@ class GetArtistWikidataIdUsingMbidTest extends TestCase
 
         self::assertSame(
             'Q461269',
-            Cache::get(cache_key('artist wikidata id from mbid', 'sample-mbid')),
+            Cache::store('encyclopedia')->get(cache_key('artist wikidata id from mbid', 'sample-mbid')),
         );
     }
 
@@ -52,14 +49,11 @@ class GetArtistWikidataIdUsingMbidTest extends TestCase
     {
         Saloon::fake([]);
 
-        Cache::put(cache_key('artist wikidata id from mbid', 'sample-mbid'), 'Q461269');
+        Cache::store('encyclopedia')->put(cache_key('artist wikidata id from mbid', 'sample-mbid'), 'Q461269');
 
         $mock = self::createNextClosureMock('Q461269');
 
-        (new GetArtistWikidataIdUsingMbid(new MusicBrainzConnector()))(
-            'sample-mbid',
-            static fn ($args) => $mock->next($args) // @phpstan-ignore-line
-        );
+        (new GetArtistWikidataIdUsingMbid(app(MusicBrainzConnector::class)))('sample-mbid', $mock->next(...)); // @phpstan-ignore-line
 
         Saloon::assertNothingSent();
     }
@@ -71,11 +65,24 @@ class GetArtistWikidataIdUsingMbidTest extends TestCase
 
         $mock = self::createNextClosureMock(null);
 
-        (new GetArtistWikidataIdUsingMbid(new MusicBrainzConnector()))(
-            null,
-            static fn ($args) => $mock->next($args) // @phpstan-ignore-line
-        );
+        (new GetArtistWikidataIdUsingMbid(app(MusicBrainzConnector::class)))(null, $mock->next(...)); // @phpstan-ignore-line
 
         Saloon::assertNothingSent();
+    }
+
+    #[Test]
+    public function rememberAnArtistMusicBrainzDoesNotKnow(): void
+    {
+        Saloon::fake([
+            GetArtistUrlRelationshipsRequest::class => MockResponse::make(body: ['error' => 'Not Found'], status: 404),
+        ]);
+
+        $pipeline = new GetArtistWikidataIdUsingMbid(app(MusicBrainzConnector::class));
+
+        $pipeline('sample-mbid', self::createNextClosureMock(null)->next(...)); // @phpstan-ignore-line
+        $pipeline('sample-mbid', self::createNextClosureMock(null)->next(...)); // @phpstan-ignore-line
+
+        Saloon::assertSentCount(1);
+        self::assertTrue(Cache::store('encyclopedia')->has(cache_key('artist wikidata id from mbid', 'sample-mbid')));
     }
 }

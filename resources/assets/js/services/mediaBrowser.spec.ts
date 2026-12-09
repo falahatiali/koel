@@ -1,174 +1,209 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
 import { http } from '@/services/http'
 import { playableStore } from '@/stores/playableStore'
 import { mediaBrowser } from '@/services/mediaBrowser'
 import { cache } from '@/services/cache'
-import { commonStore } from '@/stores/commonStore'
 
 describe('mediaBrowser', () => {
   const h = createHarness()
 
-  it('browses a path', async () => {
-    const path = 'foo/bar'
-    const folders = h.factory('folder', 2)
-    const songs = h.factory('song', 3)
+  it('browses a folder', async () => {
+    const current = h.factory('folder').make()
+    const folderId = current.id
+    const ancestors = h.factory('folder').make(2)
+    const subfolders = h.factory('folder').make(3)
+    const songs = h.factory('song').make(3)
 
-    const songPaginator: PaginatorResource<Song> = {
+    const songPaginator: CursorPaginatorResource<Song> = {
       data: songs,
-      links: {
-        next: 'foo',
-      },
       meta: {
-        current_page: 2,
+        path: '/browse/songs',
+        per_page: 50,
+        next_cursor: 'next-token',
+        prev_cursor: null,
       },
     }
 
-    const getMock = h.mock(http, 'get')
-      .mockResolvedValueOnce(folders)
+    const getMock = h
+      .mock(http, 'get')
+      .mockResolvedValueOnce({ current, ancestors, subfolders })
       .mockResolvedValueOnce(songPaginator)
 
     const syncWithVaultMock = h.mock(playableStore, 'syncWithVault').mockReturnValue(songs)
 
-    const result = await mediaBrowser.browse(path, 2)
+    const result = await mediaBrowser.browse(folderId, 'prev-token')
 
     expect(getMock).toBeCalledTimes(2)
-    expect(getMock).toHaveBeenNthCalledWith(1, `browse/folders?path=${path}`)
-    expect(getMock).toHaveBeenNthCalledWith(2, `browse/songs?path=${path}&page=2`)
+    expect(getMock).toHaveBeenNthCalledWith(1, `browse/folders?folder=${folderId}`)
+    expect(getMock).toHaveBeenNthCalledWith(2, `browse/songs?folder=${folderId}&cursor=prev-token`)
     expect(syncWithVaultMock).toHaveBeenCalledWith(songs)
 
     expect(result).toEqual({
-      subfolders: folders,
+      current,
+      ancestors,
+      subfolders,
       songs,
-      nextPage: 3,
+      nextCursor: 'next-token',
+    })
+  })
+
+  it('browses the library root', async () => {
+    const subfolders = h.factory('folder').make(3)
+    const songs = h.factory('song').make(2)
+
+    const songPaginator: CursorPaginatorResource<Song> = {
+      data: songs,
+      meta: {
+        path: '/browse/songs',
+        per_page: 50,
+        next_cursor: null,
+        prev_cursor: null,
+      },
+    }
+
+    const getMock = h
+      .mock(http, 'get')
+      .mockResolvedValueOnce({ current: null, ancestors: [], subfolders })
+      .mockResolvedValueOnce(songPaginator)
+
+    h.mock(playableStore, 'syncWithVault').mockReturnValue(songs)
+
+    const result = await mediaBrowser.browse(null, '')
+
+    expect(getMock).toHaveBeenNthCalledWith(1, 'browse/folders')
+    expect(getMock).toHaveBeenNthCalledWith(2, 'browse/songs?cursor=')
+
+    expect(result).toEqual({
+      current: null,
+      ancestors: [],
+      subfolders,
+      songs,
+      nextCursor: null,
     })
   })
 
   it('get from cache when available', async () => {
-    const path = 'foo/bar'
-    const folders = h.factory('folder', 2)
-    const songs = h.factory('song', 3)
+    const current = h.factory('folder').make()
+    const folderId = current.id
+    const ancestors = h.factory('folder').make(1)
+    const subfolders = h.factory('folder').make(2)
+    const songs = h.factory('song').make(3)
 
-    const songPaginator: PaginatorResource<Song> = {
+    const songPaginator: CursorPaginatorResource<Song> = {
       data: songs,
-      links: {
-        next: 'foo',
-      },
       meta: {
-        current_page: 2,
+        path: '/browse/songs',
+        per_page: 50,
+        next_cursor: 'next-token',
+        prev_cursor: null,
       },
     }
 
-    cache.set(['folder', path, 'folders'], folders)
-    cache.set(['folder', path, 'songs', 2], songPaginator)
+    cache.set(['folder', folderId, 'folders'], { current, ancestors, subfolders })
+    cache.set(['folder', folderId, 'songs', 'prev-token'], songPaginator)
 
     const getMock = h.mock(http, 'get')
 
     const syncWithVaultMock = h.mock(playableStore, 'syncWithVault').mockReturnValue(songs)
 
-    const result = await mediaBrowser.browse(path, 2)
+    const firstResult = await mediaBrowser.browse(folderId, 'prev-token')
+    const secondResult = await mediaBrowser.browse(folderId, 'prev-token')
 
     expect(getMock).not.toHaveBeenCalled()
     expect(syncWithVaultMock).toHaveBeenCalledWith(songs)
 
-    expect(result).toEqual({
-      subfolders: folders,
+    const expected = {
+      current,
+      ancestors,
+      subfolders,
       songs,
-      nextPage: 3,
-    })
+      nextCursor: 'next-token',
+    }
+
+    expect(firstResult).toEqual(expected)
+    expect(secondResult).toEqual(expected)
   })
 
   it('clears the cache if forced to', async () => {
     const removeCacheMock = vi.spyOn(cache, 'remove')
 
-    const path = 'foo/bar'
-    const folders = h.factory('folder', 2)
-    const songs = h.factory('song', 3)
+    const current = h.factory('folder').make()
+    const folderId = current.id
+    const subfolders = h.factory('folder').make(2)
+    const songs = h.factory('song').make(3)
 
-    const songPaginator: PaginatorResource<Song> = {
+    const songPaginator: CursorPaginatorResource<Song> = {
       data: songs,
-      links: {
-        next: 'foo',
-      },
       meta: {
-        current_page: 2,
+        path: '/browse/songs',
+        per_page: 50,
+        next_cursor: 'next-token',
+        prev_cursor: null,
       },
     }
 
-    const getMock = h.mock(http, 'get')
-      .mockResolvedValueOnce(folders)
+    const getMock = h
+      .mock(http, 'get')
+      .mockResolvedValueOnce({ current, ancestors: [], subfolders })
       .mockResolvedValueOnce(songPaginator)
 
-    const syncWithVaultMock = h.mock(playableStore, 'syncWithVault').mockReturnValue(songs)
+    h.mock(playableStore, 'syncWithVault').mockReturnValue(songs)
 
-    const result = await mediaBrowser.browse(path, 2, true)
+    const result = await mediaBrowser.browse(folderId, 'prev-token', true)
 
     expect(removeCacheMock).toBeCalledTimes(2)
-    expect(removeCacheMock).toHaveBeenNthCalledWith(1, ['folder', path, 'folders'])
-    expect(removeCacheMock).toHaveBeenNthCalledWith(2, ['folder', path, 'songs', 2])
+    expect(removeCacheMock).toHaveBeenNthCalledWith(1, ['folder', folderId, 'folders'])
+    expect(removeCacheMock).toHaveBeenNthCalledWith(2, ['folder', folderId, 'songs', 'prev-token'])
 
     expect(getMock).toBeCalledTimes(2)
-    expect(getMock).toHaveBeenNthCalledWith(1, `browse/folders?path=${path}`)
-    expect(getMock).toHaveBeenNthCalledWith(2, `browse/songs?path=${path}&page=2`)
-    expect(syncWithVaultMock).toHaveBeenCalledWith(songs)
+    expect(getMock).toHaveBeenNthCalledWith(1, `browse/folders?folder=${folderId}`)
+    expect(getMock).toHaveBeenNthCalledWith(2, `browse/songs?folder=${folderId}&cursor=prev-token`)
 
     expect(result).toEqual({
-      subfolders: folders,
+      current,
+      ancestors: [],
+      subfolders,
       songs,
-      nextPage: 3,
+      nextCursor: 'next-token',
     })
   })
 
-  it('generates breadcrumbs', () => {
-    commonStore.state.dir_separator = '/'
-
-    expect(mediaBrowser.generateBreadcrumbs('foo/bar/baz')).toEqual([
-      { name: 'Library', path: '' },
-      { name: 'foo', path: 'foo' },
-      { name: 'bar', path: 'foo/bar' },
-      { name: 'baz', path: 'foo/bar/baz' },
-    ])
-
-    expect(mediaBrowser.generateBreadcrumbs('')).toEqual([
-      { name: 'Library', path: '' },
-    ])
+  it('returns null parent reference for null folder', () => {
+    expect(mediaBrowser.getParentReference(null)).toBeNull()
   })
 
-  it.each([
-    [null, null],
-    ['', null],
-    ['/', null],
-    ['foo', ''],
-    ['foo/bar', 'foo'],
-    ['foo/bar/baz', 'foo/bar'],
-    ['foo/bar/baz/', 'foo/bar'],
-  ])('gets the parent folder for %s', (path, parentPath) => {
-    commonStore.state.dir_separator = '/'
+  it('builds a parent reference for a folder with a parent', () => {
+    const parent = h.factory('folder').make()
+    const folder = h.factory('folder').make({ parent_id: parent.id })
 
-    const expectedParentFolder = parentPath === null
-      ? null
-      : {
-          type: 'folders',
-          id: '..',
-          parent_id: '..',
-          name: '..',
-          path: parentPath,
-        }
+    expect(mediaBrowser.getParentReference(folder)).toEqual({
+      type: 'folders',
+      id: parent.id,
+      parent_id: null,
+      name: '..',
+      is_uploads: false,
+    })
+  })
 
-    expect(mediaBrowser.getParentFolder(path)).toEqual(expectedParentFolder)
+  it('builds a parent reference pointing to the library root', () => {
+    const folder = h.factory('folder').make({ parent_id: null })
+
+    expect(mediaBrowser.getParentReference(folder)).toEqual({
+      type: 'folders',
+      id: '',
+      parent_id: null,
+      name: '..',
+      is_uploads: false,
+    })
   })
 
   it('extracts media references', () => {
-    const items = [
-      h.factory('song'),
-      h.factory('folder', 1),
-    ]
+    const items = [h.factory('song').make(), h.factory('folder').make()]
 
-    const references = mediaBrowser.extractMediaReferences(items)
-
-    expect(references).toEqual([
+    expect(mediaBrowser.extractMediaReferences(items)).toEqual([
       { id: items[0].id, type: 'songs' },
-      { path: (items[1] as Folder).path, type: 'folders' },
+      { id: items[1].id, type: 'folders' },
     ])
   })
 })

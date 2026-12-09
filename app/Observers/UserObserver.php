@@ -4,32 +4,54 @@ namespace App\Observers;
 
 use App\Helpers\Uuid;
 use App\Models\User;
-use Illuminate\Support\Facades\File;
+use App\Services\Image\ModelImageObserver;
+use App\Services\LibraryManager;
+use App\Services\Playlist\PlaylistService;
+use App\Services\Podcast\PodcastService;
+use App\Services\RadioService;
+use App\Services\SongService;
+use App\Services\Subsonic\AuthenticationService as SubsonicAuthenticationService;
 
 class UserObserver
 {
+    private ModelImageObserver $avatarObserver;
+
+    public function __construct(
+        private readonly SubsonicAuthenticationService $subsonicAuth,
+        private readonly SongService $songService,
+        private readonly LibraryManager $libraryManager,
+        private readonly PlaylistService $playlistService,
+        private readonly RadioService $radioService,
+        private readonly PodcastService $podcastService,
+    ) {
+        $this->avatarObserver = ModelImageObserver::make('avatar');
+    }
+
     public function creating(User $user): void
     {
         $user->public_id ??= Uuid::generate();
+
+        if (!$user->subsonic_api_key) {
+            $this->subsonicAuth->assignApiKey($user, save: false);
+        }
     }
 
     public function updating(User $user): void
     {
-        if (!$user->isDirty('avatar')) {
-            return;
-        }
+        $this->avatarObserver->onModelUpdating($user);
+    }
 
-        $oldAvatar = $user->getRawOriginal('avatar');
-
-        // If the avatar is being updated, delete the old avatar
-        rescue_if($oldAvatar, static fn () => File::delete(image_storage_path($oldAvatar)));
+    public function deleting(User $user): void
+    {
+        $this->libraryManager->handOverScannedLibraryOfUser($user);
+        $this->songService->deleteSongsByUser($user);
+        $this->playlistService->deletePlaylistsByUser($user);
+        $this->radioService->deleteRadioStationsByUser($user);
+        $this->podcastService->unsubscribeUserFromAllPodcasts($user);
     }
 
     public function deleted(User $user): void
     {
-        rescue_if(
-            $user->has_custom_avatar,
-            static fn () => File::delete(image_storage_path($user->getRawOriginal('avatar')))
-        );
+        $this->avatarObserver->onModelDeleted($user);
     }
 }

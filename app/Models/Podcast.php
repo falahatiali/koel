@@ -6,9 +6,15 @@ use App\Builders\PodcastBuilder;
 use App\Casts\Podcast\CategoriesCast;
 use App\Casts\Podcast\PodcastMetadataCast;
 use App\Models\Concerns\MorphsToFavorites;
+use App\Models\Concerns\MorphsToRatings;
 use App\Models\Contracts\Favoriteable;
+use App\Models\Contracts\Rateable;
 use App\Models\Song as Episode;
 use Carbon\Carbon;
+use Database\Factories\PodcastFactory;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\Unguarded;
+use Illuminate\Database\Eloquent\Attributes\UseEloquentBuilder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -29,37 +35,39 @@ use PhanAn\Poddle\Values\ChannelMetadata;
  * @property string $image
  * @property string $link
  * @property Collection<User> $subscribers
- * @property Collection<Episode> $episodes
+ * @property Collection<int, Episode> $episodes
  * @property int $added_by
  * @property Carbon $last_synced_at
  * @property ?string $author
+ *
+ * @method static PodcastFactory factory(...$parameters)
  */
-class Podcast extends Model implements Favoriteable
+#[UseEloquentBuilder(PodcastBuilder::class)]
+#[Unguarded]
+#[Hidden(['created_at', 'updated_at'])]
+class Podcast extends Model implements Favoriteable, Rateable
 {
     use HasFactory;
     use HasUuids;
     use MorphsToFavorites;
+    use MorphsToRatings;
     use Searchable;
 
-    protected $hidden = ['created_at', 'updated_at'];
-    protected $guarded = [];
-
-    protected $casts = [
-        'categories' => CategoriesCast::class,
-        'metadata' => PodcastMetadataCast::class,
-        'last_synced_at' => 'datetime',
-        'explicit' => 'boolean',
-    ];
+    protected function casts(): array
+    {
+        return [
+            'categories' => CategoriesCast::class,
+            'metadata' => PodcastMetadataCast::class,
+            'last_synced_at' => 'datetime',
+            'explicit' => 'boolean',
+            'favorite' => 'boolean',
+        ];
+    }
 
     public static function query(): PodcastBuilder
     {
         /** @var PodcastBuilder */
         return parent::query()->addSelect('podcasts.*');
-    }
-
-    public function newEloquentBuilder($query): PodcastBuilder
-    {
-        return new PodcastBuilder($query);
     }
 
     public function episodes(): HasMany
@@ -69,10 +77,7 @@ class Podcast extends Model implements Favoriteable
 
     public function subscribers(): BelongsToMany
     {
-        return $this->belongsToMany(User::class)
-            ->using(PodcastUserPivot::class)
-            ->withPivot('state')
-            ->withTimestamps();
+        return $this->belongsToMany(User::class)->using(PodcastUserPivot::class)->withPivot('state')->withTimestamps();
     }
 
     /** @return array<mixed> */

@@ -4,12 +4,10 @@
       v-show="showing"
       ref="el"
       class="sm:hidden block fixed right-[1.8rem] z-20 opacity-100 duration-500 transition-opacity rounded-full py-2 px-4 bg-black/50"
-      title="Scroll to top"
       type="button"
       @click="scrollToTop"
     >
-      <Icon :icon="faCircleUp" />&nbsp;
-      Top
+      <Icon :icon="faCircleUp" />&nbsp; Top
     </button>
   </Transition>
 </template>
@@ -38,8 +36,9 @@ onMounted(() => {
 </script>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
 button {
-  @apply border border-white/50 text-k-text-primary;
+  @apply border border-k-fg-50 text-k-fg;
   bottom: calc(var(--footer-height) + 26px);
 
   &.fade-enter,

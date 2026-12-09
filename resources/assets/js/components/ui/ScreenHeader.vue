@@ -1,22 +1,20 @@
 <template>
   <header
-    :class="[layout, disabled ? 'disabled' : '']"
-    class="screen-header gap-4 min-h-0 md:min-h-full flex items-end flex-shrink-0 relative content-stretch leading-normal p-6
-    border-b border-b-k-bg-secondary"
+    :class="[effectiveLayout, disabled ? 'disabled' : '']"
+    class="screen-header gap-4 min-h-0 md:min-h-full flex items-end shrink-0 relative content-stretch leading-normal p-6 border-b border-b-k-fg-5"
   >
-    <aside
-      v-if="$slots.thumbnail"
-      class="thumbnail-wrapper hidden md:flex items-end overflow-hidden rounded-md"
-    >
+    <aside v-if="$slots.thumbnail" class="thumbnail-wrapper hidden md:flex items-end overflow-hidden rounded-md">
       <slot name="thumbnail" />
     </aside>
 
     <main class="flex flex-1 gap-5 items-center overflow-hidden">
       <div class="w-full flex-1 overflow-hidden">
-        <h1 class="name overflow-hidden whitespace-nowrap text-ellipsis mr-4 font-thin md:font-bold my-0 leading-tight">
-          <slot />
+        <h1 class="name text-k-fg mr-4 font-thin md:font-bold my-0 leading-tight overflow-hidden">
+          <MarqueeText hover-only :speed="70">
+            <slot />
+          </MarqueeText>
         </h1>
-        <span v-if="$slots.meta" class="meta text-k-text-secondary hidden text-[0.9rem] leading-loose space-x-2">
+        <span v-if="$slots.meta" class="meta hidden text-[0.9rem] leading-loose">
           <slot name="meta" />
         </span>
       </div>
@@ -27,21 +25,34 @@
 </template>
 
 <script lang="ts" setup>
-withDefaults(defineProps<{
-  layout?: ScreenHeaderLayout
-  disabled?: boolean
-}>(), {
-  layout: 'expanded',
-  disabled: false,
-})
+import { computed, inject } from 'vue'
+import { ScrollAwayHeaderKey } from '@/config/symbols'
+
+import MarqueeText from '@/components/ui/MarqueeText.vue'
+
+const props = withDefaults(
+  defineProps<{
+    layout?: ScreenHeaderLayout
+    disabled?: boolean
+  }>(),
+  {
+    layout: 'expanded',
+    disabled: false,
+  },
+)
+
+const scrollAwayHeader = inject(ScrollAwayHeaderKey, null)
+
+const effectiveLayout = computed(() => (scrollAwayHeader?.revealed.value ? 'collapsed' : props.layout))
 </script>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
 header.screen-header {
   --transition-duration: 300ms;
 
   .thumbnail-wrapper {
-    @apply origin-top duration-[var(--transition-duration)] translate-y-0 opacity-100 w-[192px];
+    @apply origin-top duration-(--transition-duration) translate-y-0 opacity-100 w-[192px];
     will-change: transform, opacity;
     transition-property: transform, opacity;
   }
@@ -80,11 +91,11 @@ header.screen-header {
 
   .meta {
     a {
-      @apply text-k-text-primary hover:text-k-highlight;
+      @apply text-k-fg hover:text-k-highlight;
     }
 
-    > :slotted(*) + :slotted(*) {
-      @apply ml-1 inline-block before:content-['•'] before:mr-1 before:text-k-text-secondary;
+    :deep(> * + *) {
+      @apply ml-1 inline-block before:content-['•'] before:mr-1 before:text-k-fg-70;
     }
   }
 }

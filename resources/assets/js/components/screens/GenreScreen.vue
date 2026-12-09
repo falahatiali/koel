@@ -1,7 +1,7 @@
 <template>
   <ScreenBase>
     <template #header>
-      <ScreenHeader v-if="genre" :layout="headerLayout">
+      <ScreenHeader v-if="genre">
         <template v-if="genre.name">
           <span class="font-thin">Genre:</span>
           {{ genre.name }}
@@ -19,24 +19,23 @@
 
         <template #controls>
           <SongListControls :config @play-all="playAll" @play-selected="playSelected">
-            <Btn gray @click="requestContextMenu">
+            <Btn variant="ghost" @click="requestContextMenu">
               <Icon :icon="faEllipsis" fixed-width />
               <span class="sr-only">More Actions</span>
             </Btn>
           </SongListControls>
         </template>
       </ScreenHeader>
-      <ScreenHeaderSkeleton v-else />
+      <ScreenHeaderSkeleton v-else role="status" aria-busy="true" aria-label="Loading" />
     </template>
 
-    <PlayableListSkeleton v-if="showSkeletons" class="-m-6" />
+    <PlayableListSkeleton v-if="showSkeletons" class="-m-6" role="status" aria-busy="true" aria-label="Loading" />
     <SongList
       v-else
       ref="songList"
       class="-m-6"
       @sort="fetchWithSort"
       @press:enter="onPressEnter"
-      @swipe="onSwipe"
       @scrolled-to-end="fetch"
     />
 
@@ -52,19 +51,21 @@
 
 <script lang="ts" setup>
 import { faEllipsis } from '@fortawesome/free-solid-svg-icons'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { GuitarIcon } from 'lucide-vue-next'
 import { pluralize, secondsToHumanReadable } from '@/utils/formatters'
 import { eventBus } from '@/utils/eventBus'
 import { defineAsyncComponent } from '@/utils/helpers'
 import { genreStore } from '@/stores/genreStore'
-import { playableStore } from '@/stores/playableStore'
-import { playback } from '@/services/playbackManager'
+import { playableStore, type SongUpdateResult } from '@/stores/playableStore'
 import { useRouter } from '@/composables/useRouter'
+import { usePageTitle } from '@/composables/usePageTitle'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import { usePlayableList } from '@/composables/usePlayableList'
 import { usePlayableListControls } from '@/composables/usePlayableListControls'
+import { usePersistedSort } from '@/composables/usePersistedSort'
 import { useContextMenu } from '@/composables/useContextMenu'
+import { usePlayCollection } from '@/composables/usePlayCollection'
 
 import ScreenHeader from '@/components/ui/ScreenHeader.vue'
 import ScreenEmptyState from '@/components/ui/ScreenEmptyState.vue'
@@ -80,73 +81,101 @@ const songs = ref<Song[]>([])
 const {
   PlayableList: SongList,
   ThumbnailStack,
-  headerLayout,
   playableList: songList,
   thumbnails,
   onPressEnter,
   playSelected,
-  onSwipe,
-} = usePlayableList(songs, { type: 'Genre' }, { sortable: true, filterable: false })
+  sort: composableSort,
+} = usePlayableList(songs, { type: 'Genre' }, { sortable: true, filterable: false, sortedOnServer: true })
 
 const { PlayableListControls: SongListControls, config } = usePlayableListControls('Genre')
-const { getRouteParam, isCurrentScreen, go, onRouteChanged, url } = useRouter()
+const { getRouteParam, isCurrentScreen, onRouteChanged, go, url } = useRouter()
 const { openContextMenu } = useContextMenu()
+const { playCollection } = usePlayCollection()
+const { getSavedSort, saveSort } = usePersistedSort('genre', 'title')
 
-let sortField: MaybeArray<PlayableListSortField> = 'title'
-let sortOrder: SortOrder = 'asc'
+let { sortField, sortOrder } = getSavedSort()
 
 const id = ref<Genre['id'] | null>(null)
 const genre = ref<Genre | null>(null)
 const loading = ref(false)
-const page = ref<number | null>(1)
+const cursor = ref<string | null>('')
 
-const moreSongsAvailable = computed(() => page.value !== null)
+usePageTitle().useScreenTitle('Genre', () => (genre.value ? genre.value.name || 'No Genre' : null))
+
+const moreSongsAvailable = computed(() => cursor.value !== null)
 const showSkeletons = computed(() => loading.value && songs.value.length === 0)
-const duration = computed(() => genre.value ? secondsToHumanReadable(genre.value.length) : '')
+const duration = computed(() => (genre.value ? secondsToHumanReadable(genre.value.length) : ''))
+
+let songListVersion = 0
 
 const fetch = async () => {
   if (!moreSongsAvailable.value || loading.value) {
     return
   }
 
+  const requestedSongListVersion = songListVersion
   loading.value = true
 
   try {
-    let fetched: { songs: Song[], nextPage: number | null }
+    const fetched = await playableStore.paginateSongsByGenre(id.value!, {
+      sort: sortField,
+      order: sortOrder,
+      cursor: cursor.value,
+    })
 
-    [genre.value, fetched] = await Promise.all([
-      genreStore.fetchOne(id.value!),
-      playableStore.paginateSongsByGenre(id.value!, {
-        sort: sortField,
-        order: sortOrder,
-        page: page.value!,
-      }),
-    ])
-
-    page.value = fetched.nextPage
-    songs.value.push(...fetched.songs)
+    if (requestedSongListVersion === songListVersion) {
+      cursor.value = fetched.nextCursor
+      songs.value.push(...fetched.songs)
+    }
   } catch (error: unknown) {
     useErrorHandler('dialog').handleHttpError(error)
   } finally {
     loading.value = false
   }
+
+  if (requestedSongListVersion !== songListVersion) {
+    await refetchSongsFromStart()
+  }
+}
+
+const refetchSongsFromStart = async () => {
+  songListVersion++
+  cursor.value = ''
+  songs.value = []
+
+  await fetch()
+}
+
+const fetchGenre = async () => {
+  const requestedId = id.value!
+
+  try {
+    const fetchedGenre = await genreStore.fetchOne(requestedId)
+
+    if (id.value === requestedId) {
+      genre.value = fetchedGenre
+    }
+  } catch (error: unknown) {
+    if (id.value === requestedId) {
+      useErrorHandler('dialog').handleHttpError(error)
+    }
+  }
 }
 
 const refresh = async () => {
   genre.value = null
-  page.value = 1
-  songs.value = []
 
-  await fetch()
+  await Promise.all([fetchGenre(), refetchSongsFromStart()])
 }
 
 const fetchWithSort = async (field: MaybeArray<PlayableListSortField>, order: SortOrder) => {
-  page.value = 1
-  songs.value = []
   sortField = field
   sortOrder = order
 
-  await fetch()
+  saveSort(field, order)
+
+  await refetchSongsFromStart()
 }
 
 const getIdFromRoute = () => getRouteParam('id') ?? null
@@ -157,32 +186,50 @@ onRouteChanged(route => {
   }
 })
 
-const playAll = async (shuffle = false) => {
-  if (!genre.value) {
+const playAll = async (random = false) => {
+  const currentGenre = genre.value
+
+  if (!currentGenre) {
     return
   }
 
-  go(url('queue'))
-
-  if (shuffle) {
-    await playback().queueAndPlay(await playableStore.fetchSongsByGenre(genre.value!, true))
-  } else {
-    await playback().queueAndPlay(await playableStore.fetchSongsByGenre(genre.value!, false))
-  }
+  await playCollection(() => playableStore.fetchSongsByGenre(currentGenre, random), {
+    emptyMessage: 'The genre is empty.',
+  })
 }
 
-const requestContextMenu = (event: MouseEvent) => openContextMenu<'GENRE'>(ContextMenu, event, {
-  genre: genre.value!,
-})
+const requestContextMenu = (event: MouseEvent) =>
+  openContextMenu<'GENRE'>(ContextMenu, event, {
+    genre: genre.value!,
+  })
 
 onMounted(() => {
+  composableSort(sortField, sortOrder)
+
   if (isCurrentScreen('Genre')) {
     id.value = getIdFromRoute()
   }
 })
 
-watch(id, async () => id.value && await refresh())
+watch(id, async () => id.value && (await refresh()))
 
-// We can't really tell how/if the genres have been updated, so we just refresh the list
-eventBus.on('SONGS_UPDATED', async () => genre.value && await refresh())
+const onSongsUpdated = async (result: SongUpdateResult) => {
+  if (id.value && result.removed.genre_ids.includes(id.value)) {
+    if (isCurrentScreen('Genre')) {
+      go(url('genres.index'))
+    }
+
+    return
+  }
+
+  if (!genre.value) {
+    return
+  }
+
+  await refresh()
+}
+
+eventBus.on('SONGS_UPDATED', onSongsUpdated)
+
+onBeforeUnmount(() => eventBus.off('SONGS_UPDATED', onSongsUpdated))
 </script>

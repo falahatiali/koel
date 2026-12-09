@@ -5,7 +5,7 @@ namespace Tests\Unit\Listeners;
 use App\Events\NewPlaylistCollaboratorJoined;
 use App\Listeners\MakePlaylistSongsPublic;
 use App\Models\PlaylistCollaborationToken;
-use App\Services\PlaylistService;
+use App\Services\Playlist\PlaylistService;
 use Mockery;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -17,11 +17,10 @@ class MakePlaylistSongsPublicTest extends TestCase
     #[Test]
     public function handle(): void
     {
-        /** @var PlaylistCollaborationToken $token */
-        $token = PlaylistCollaborationToken::factory()->create();
+        $token = PlaylistCollaborationToken::factory()->createOne();
 
         $service = Mockery::mock(PlaylistService::class);
-        $service->expects('makePlaylistContentPublic')->with($token->playlist);
+        $service->expects('makePlaylistContentPublic')->with($token->playlist, $token->playlist->owner);
 
         (new MakePlaylistSongsPublic($service))->handle(new NewPlaylistCollaboratorJoined(create_user(), $token));
     }

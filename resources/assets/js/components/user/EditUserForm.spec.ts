@@ -1,9 +1,6 @@
-import { ref } from 'vue'
 import { fireEvent, screen, waitFor } from '@testing-library/vue'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
-import { MessageToasterStub } from '@/__tests__/stubs'
-import { ModalContextKey } from '@/symbols'
 import { userStore } from '@/stores/userStore'
 import Component from './EditUserForm.vue'
 
@@ -11,15 +8,15 @@ describe('editUserForm.vue', () => {
   const h = createHarness()
 
   const renderComponent = (user?: User) => {
-    user = user ?? h.factory('user')
+    user = user ?? h.factory('user').make()
 
     const rendered = h.render(Component, {
+      props: {
+        user,
+      },
       global: {
         stubs: {
           RolePicker: h.stub('role-picker', true),
-        },
-        provide: {
-          [<symbol>ModalContextKey]: ref({ user }),
         },
       },
     })
@@ -32,7 +29,6 @@ describe('editUserForm.vue', () => {
 
   it('edits a user', async () => {
     const updateMock = h.mock(userStore, 'update')
-    const alertMock = h.mock(MessageToasterStub.value, 'success')
 
     const { user } = renderComponent()
 
@@ -48,8 +44,6 @@ describe('editUserForm.vue', () => {
         role: 'manager',
         password: 'new-password-duck',
       })
-
-      expect(alertMock).toHaveBeenCalledWith('User profile updated.')
     })
   })
 })

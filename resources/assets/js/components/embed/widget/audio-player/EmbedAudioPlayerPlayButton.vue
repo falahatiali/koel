@@ -1,16 +1,16 @@
 <template>
   <div
-    :class="preview && 'preview-wrapper p-[2px] bg-white/5'"
+    :class="preview && 'preview-wrapper p-[2px] bg-k-fg-5'"
     class="rounded-full hover:scale-110 transition"
     data-testid="wrapper"
   >
     <button
-      class="w-12 aspect-square rounded-full bg-k-highlight border border-px border-k-highlight"
+      class="w-12 aspect-square rounded-full text-k-highlight-fg bg-k-highlight border border-k-bg"
       type="button"
       @click.prevent="emit('clicked')"
     >
       <Icon v-if="playing" :icon="faPause" data-testid="icon-pause" size="lg" />
-      <Icon v-else :icon="faPlay" class="ml-0.5" data-testid="icon-play" size="lg" />
+      <Icon v-else :icon="faPlay" class="play-icon-centered" data-testid="icon-play" size="lg" />
       <span class="sr-only">{{ playing ? 'Pause' : 'Play/Resume' }}</span>
     </button>
   </div>
@@ -20,7 +20,7 @@
 import { faPause, faPlay } from '@fortawesome/free-solid-svg-icons'
 import { computed, toRefs } from 'vue'
 
-const props = withDefaults(defineProps<{ playable?: Playable, preview?: boolean, progress?: number }>(), {
+const props = withDefaults(defineProps<{ playable?: Playable; preview?: boolean; progress?: number }>(), {
   preview: false,
   progress: 0,
 })
@@ -36,7 +36,7 @@ const playing = computed(() => playable.value?.playback_state === 'Playing')
 
 <style lang="postcss" scoped>
 .preview-wrapper {
-  --bg-color: rgba(255, 255, 255, 0.7);
+  --bg-color: color-mix(in srgb, var(--color-highlight), transparent 60%);
 
   background-size: 100% 100%;
   background-position: 0 0;

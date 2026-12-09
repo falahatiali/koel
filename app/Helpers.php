@@ -1,8 +1,17 @@
 <?php
 
+use App\Facades\Hooks;
 use App\Facades\License;
+use App\Repositories\OrganizationRepository;
+use App\Services\BuildIdentifier;
+use App\Services\Image\ImageStorage;
+use App\Services\SettingService;
+use App\Values\Branding;
+use App\Values\HookHandle;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
+use Webmozart\Assert\Assert;
 
 /**
  * Get a URL for static file requests.
@@ -20,17 +29,45 @@ function static_url(?string $name = null): string
 
 function base_url(): string
 {
-    return app()->runningUnitTests() ? config('app.url') : asset('');
+    return rtrim(url('/'), '/') . '/';
 }
 
-function image_storage_path(?string $fileName): ?string
+function app_url(string $path = ''): string
 {
-    return $fileName ? public_path(config('koel.image_storage_dir') . $fileName) : null;
+    return rtrim(config('app.url'), '/') . '/' . ltrim($path, '/');
 }
 
-function image_storage_url(?string $fileName): ?string
+function client_url(string $path): string
 {
-    return $fileName ? static_url(config('koel.image_storage_dir') . $fileName) : null;
+    $path = ltrim($path, '/');
+
+    return app_url(config('koel.clean_urls.enabled') ? $path : "#/$path");
+}
+
+function image_storage_path(?string $fileName, ?string $default = null, bool $ensureDirectoryExists = true): ?string
+{
+    if (!$fileName) {
+        return $default;
+    }
+
+    $path = public_path(config('koel.image_storage_dir') . DIRECTORY_SEPARATOR . $fileName);
+
+    if ($ensureDirectoryExists && !is_dir(dirname($path))) {
+        File::ensureDirectoryExists(dirname($path));
+    }
+
+    return $path;
+}
+
+function image_storage_url(?string $fileName, ?string $default = null): ?string
+{
+    if (!$fileName) {
+        return $default;
+    }
+
+    return config('filesystems.disks.images.url')
+        ? ImageStorage::disk()->url($fileName)
+        : static_url(config('koel.image_storage_dir') . '/' . $fileName);
 }
 
 function artifact_path(?string $subPath = null, $ensureDirectoryExists = true): string
@@ -53,22 +90,29 @@ function koel_version(): string
     return trim(File::get(base_path('.version')));
 }
 
-function rescue_if($condition, callable $callback): mixed
+function koel_user_agent(): string
 {
-    return value($condition) ? rescue($callback) : null;
+    return sprintf('%s/%s( %s )', config('app.name'), koel_version(), config('app.url'));
 }
 
-function rescue_unless($condition, callable $callback): mixed
+function rescue_if($condition, callable $callback, $default = null): mixed
 {
-    return !value($condition) ? rescue($callback) : null;
+    return value($condition) ? rescue($callback, $default) : $default;
+}
+
+function rescue_unless($condition, callable $callback, $default = null): mixed
+{
+    return rescue_if(!$condition, $callback, $default);
 }
 
 function gravatar(string $email, int $size = 192): string
 {
-    $url = config('services.gravatar.url');
-    $default = config('services.gravatar.default');
+    $query = http_build_query([
+        's' => $size,
+        'd' => config('services.gravatar.default'),
+    ]);
 
-    return sprintf("%s/%s?s=$size&d=$default", $url, md5(Str::lower($email)));
+    return sprintf('%s/%s?%s', config('services.gravatar.url'), hash('sha256', Str::lower(trim($email))), $query);
 }
 
 function avatar_or_gravatar(?string $avatar, string $email): string
@@ -110,15 +154,19 @@ function collect_sso_providers(): array
         $providers[] = 'Google';
     }
 
+    if (config('services.oidc.issuer') && config('services.oidc.client_id') && config('services.oidc.client_secret')) {
+        $providers[] = 'OpenID Connect';
+    }
+
     return $providers;
 }
 
-function get_mtime(string|SplFileInfo $file): int
+function get_mtime(string|SplFileInfo $path): int
 {
-    $file = is_string($file) ? new SplFileInfo($file) : $file;
+    $path = is_string($path) ? $path : $path->getPathname();
 
     // Workaround for #344, where getMTime() fails for certain files with Unicode names on Windows.
-    return rescue(static fn () => $file->getMTime()) ?? time();
+    return rescue(static fn () => File::lastModified($path)) ?? time();
 }
 
 /**
@@ -152,8 +200,8 @@ function collect_accepted_audio_extensions(): array
         collect(array_values(config('koel.streaming.supported_mime_types')))
             ->flatten()
             ->unique()
-            ->map(static fn (string $ext) => Str::lower($ext))
-            ->toArray()
+            ->map(Str::lower(...))
+            ->toArray(),
     );
 }
 
@@ -166,7 +214,7 @@ function find_ffmpeg_path(): ?string
         return $path && is_executable($path) ? $path : null;
     }
 
-    // for Windows, we can check `where` command
+    // for Windows, we can check the `where` command
     $path = trim(shell_exec('where ffmpeg') ?: '');
 
     if ($path && is_executable($path)) {
@@ -189,4 +237,74 @@ function find_ffmpeg_path(): ?string
     }
 
     return null;
+}
+
+function koel_build_id(): ?string
+{
+    return once(static function (): ?string {
+        /** @var BuildIdentifier $buildIdentifier */
+        $buildIdentifier = app(BuildIdentifier::class);
+
+        return $buildIdentifier->getId();
+    });
+}
+
+function koel_branding(?string $key = null): Branding|string|null
+{
+    Assert::inArray($key, [null, 'name', 'logo', 'cover']);
+
+    $branding = once(static function (): Branding {
+        /** @var SettingService $service */
+        $service = app(SettingService::class);
+
+        return $service->getBranding(app(OrganizationRepository::class)->getRequestedOrganization());
+    });
+
+    if (!$key) {
+        return $branding;
+    }
+
+    return Arr::get($branding->toArray(), $key);
+}
+
+function http_user_agent(): string
+{
+    return 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36';
+}
+
+function add_action(string $action, Closure $callback, int $priority = 10): HookHandle
+{
+    return Hooks::addAction($action, $callback, $priority);
+}
+
+function do_action(string $action, mixed ...$args): void
+{
+    Hooks::doAction($action, ...$args);
+}
+
+function add_filter(string $filter, Closure $callback, int $priority = 10): HookHandle
+{
+    return Hooks::addFilter($filter, $callback, $priority);
+}
+
+/**
+ * @template T
+ *
+ * @param T $value
+ *
+ * @return T
+ */
+function apply_filters(string $filter, mixed $value, mixed ...$args): mixed
+{
+    return Hooks::applyFilters($filter, $value, ...$args);
+}
+
+function remove_action(HookHandle $handle): void
+{
+    Hooks::removeAction($handle);
+}
+
+function remove_filter(HookHandle $handle): void
+{
+    Hooks::removeFilter($handle);
 }

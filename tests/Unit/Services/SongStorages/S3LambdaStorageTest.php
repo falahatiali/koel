@@ -5,8 +5,9 @@ namespace Tests\Unit\Services\SongStorages;
 use App\Models\Song;
 use App\Repositories\SongRepository;
 use App\Repositories\UserRepository;
-use App\Services\ImageStorage;
+use App\Services\AlbumService;
 use App\Services\SongStorages\S3LambdaStorage;
+use App\Services\SongStorages\S3UploadUrlSigner;
 use Mockery;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\Test;
@@ -18,20 +19,22 @@ class S3LambdaStorageTest extends TestCase
 {
     private SongRepository|MockInterface $songRepository;
     private UserRepository|MockInterface $userRepository;
+    private AlbumService|MockInterface $albumService;
     private S3LambdaStorage $storage;
 
     public function setUp(): void
     {
         parent::setUp();
 
-        $metadataService = Mockery::mock(ImageStorage::class);
+        $this->albumService = Mockery::mock(AlbumService::class);
         $this->songRepository = Mockery::mock(SongRepository::class);
         $this->userRepository = Mockery::mock(UserRepository::class);
 
         $this->storage = new S3LambdaStorage(
-            $metadataService,
+            $this->albumService,
             $this->songRepository,
-            $this->userRepository
+            $this->userRepository,
+            Mockery::mock(S3UploadUrlSigner::class),
         );
     }
 
@@ -39,7 +42,7 @@ class S3LambdaStorageTest extends TestCase
     public function createSongEntry(): void
     {
         $user = create_admin();
-        $this->userRepository->expects('getFirstAdminUser')->andReturn($user);
+        $this->userRepository->expects('getOrCreateFirstAdmin')->andReturn($user);
 
         $song = $this->storage->createSongEntry(
             bucket: 'foo',
@@ -51,7 +54,7 @@ class S3LambdaStorageTest extends TestCase
             title: 'Bohemian Rhapsody',
             duration: 355.5,
             track: 1,
-            lyrics: 'Is this the real life?'
+            lyrics: 'Is this the real life?',
         );
 
         self::assertSame('Queen', $song->artist->name);
@@ -69,10 +72,8 @@ class S3LambdaStorageTest extends TestCase
     {
         $user = create_admin();
 
-        $this->userRepository->expects('getFirstAdminUser')->andReturn($user);
-
-        /** @var Song $song */
-        $song = Song::factory()->create([
+        $this->userRepository->expects('getOrCreateFirstAdmin')->andReturn($user);
+        $song = Song::factory()->createOne([
             'path' => 's3://foo/bar',
             'storage' => 's3-lambda',
         ]);
@@ -87,7 +88,7 @@ class S3LambdaStorageTest extends TestCase
             title: 'Bohemian Rhapsody',
             duration: 355.5,
             track: 1,
-            lyrics: 'Is this the real life?'
+            lyrics: 'Is this the real life?',
         );
 
         self::assertSame(1, Song::query()->count());
@@ -107,8 +108,7 @@ class S3LambdaStorageTest extends TestCase
     #[Test]
     public function deleteSong(): void
     {
-        /** @var Song $song */
-        $song = Song::factory()->create([
+        $song = Song::factory()->createOne([
             'path' => 's3://foo/bar',
             'storage' => 's3-lambda',
         ]);

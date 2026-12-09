@@ -1,38 +1,40 @@
 <template>
   <article
     :class="{ me: isCurrentUser }"
-    class="apply p-4 flex items-center rounded-md bg-k-bg-secondary border border-k-border
-    gap-3 transition-[border-color] duration-200 ease-in-out hover:border-white/15"
+    class="p-4 flex items-center gap-3 rounded-md border border-k-fg-5 bg-k-fg-5 hover:border-k-fg-20 transition-colors"
+    data-testid="user-card"
+    @contextmenu.prevent="requestContextMenu"
   >
-    <UserAvatar :user="user" width="48" />
+    <UserAvatar :user width="48" />
 
     <main class="flex flex-col justify-between relative flex-1 gap-1">
-      <h3 class="font-medium flex gap-2 items-center">
+      <h3 class="font-medium flex gap-2 items-center text-k-fg">
         <span v-if="user.name" class="name">{{ user.name }}</span>
-        <span v-else class="name font-light text-k-text-secondary">Anonymous</span>
-        <Icon v-if="isCurrentUser" :icon="faCircleCheck" class="you text-k-highlight" title="This is you!" />
-        <Icon
-          v-if="hasAdminPrivileges"
-          :icon="faShield"
-          class="is-admin text-k-primary"
-          title="User has admin privileges"
-        />
+        <span v-else class="name font-light">Anonymous</span>
+        <span v-if="isCurrentUser" v-koel-tooltip class="you text-k-highlight">
+          <Icon :icon="faCircleCheck" />
+          <span class="sr-only">This is you!</span>
+        </span>
+        <span v-if="hasAdminPrivileges" v-koel-tooltip class="is-admin text-k-primary">
+          <Icon :icon="faShield" />
+          <span class="sr-only">User has admin privileges</span>
+        </span>
         <img
           v-if="user.sso_provider === 'Google'"
+          v-koel-tooltip="'Google SSO'"
           :src="googleLogo"
-          alt="Google"
+          alt="Google SSO"
           height="14"
-          title="Google SSO"
           width="14"
-        >
+        />
       </h3>
 
-      <p class="text-k-text-secondary">{{ user.email }}</p>
+      <p>{{ user.email }}</p>
     </main>
 
-    <Btn v-if="isCurrentUser" :href="url('profile')" highlight small tag="a">Your Profile</Btn>
+    <Btn size="small" variant="highlight" v-if="isCurrentUser" :href="url('settings')" tag="a">Your Profile</Btn>
 
-    <Btn v-else gray @click="requestContextMenu">
+    <Btn variant="ghost" v-else @click="requestContextMenu">
       <Icon :icon="faEllipsis" fixed-width />
       <span class="sr-only">More Actions</span>
     </Btn>
@@ -62,7 +64,13 @@ const { currentUser } = useAuthorization()
 const isCurrentUser = computed(() => user.value.id === currentUser.value.id)
 const hasAdminPrivileges = computed(() => user.value.role === 'admin' || user.value.role === 'manager')
 
-const requestContextMenu = (event: MouseEvent) => openContextMenu<'USER'>(UserContextMenu, event, {
-  user: user.value,
-})
+const requestContextMenu = (event: MouseEvent) => {
+  if (isCurrentUser.value) {
+    return
+  }
+
+  openContextMenu<'USER'>(UserContextMenu, event, {
+    user: user.value,
+  })
+}
 </script>

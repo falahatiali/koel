@@ -1,5 +1,5 @@
-import type { Mock } from 'vitest'
-import { describe, expect, it, vi } from 'vitest'
+import type { Mock } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { fireEvent, screen } from '@testing-library/vue'
 import { createHarness } from '@/__tests__/TestHarness'
 import { useContextMenu } from '@/composables/useContextMenu'
@@ -13,7 +13,7 @@ describe('playlistSidebarItem.vue', () => {
   const h = createHarness()
 
   const renderComponent = (list?: PlaylistLike) => {
-    list = list ?? h.factory('playlist')
+    list = list ?? h.factory('playlist').make()
 
     const rendered = h.render(Component, {
       props: {
@@ -35,19 +35,22 @@ describe('playlistSidebarItem.vue', () => {
     await assertOpenContextMenu(openContextMenu as Mock, PlaylistContextMenu, { playlist: list })
   })
 
-  it.each<FavoriteList['name'] | RecentlyPlayedList['name']>(['Favorites', 'Recently Played'])
-  ('does not request context menu if not playlist', async name => { // eslint-disable-line no-unexpected-multiline
-    const { openContextMenu } = useContextMenu()
-    ;(openContextMenu as Mock).mockClear()
-    const list: FavoriteList | RecentlyPlayedList = {
-      name,
-      playables: [],
-    }
+  it.each<FavoriteList['name'] | RecentlyPlayedList['name']>(['Favorites', 'Recently Played'])(
+    'does not request context menu if not playlist',
+    async name => {
+      // eslint-disable-line no-unexpected-multiline
+      const { openContextMenu } = useContextMenu()
+      ;(openContextMenu as Mock).mockClear()
+      const list: FavoriteList | RecentlyPlayedList = {
+        name,
+        playables: [],
+      }
 
-    renderComponent(list)
+      renderComponent(list)
 
-    await fireEvent.contextMenu(screen.getByRole('listitem'))
+      await fireEvent.contextMenu(screen.getByRole('listitem'))
 
-    expect(openContextMenu).not.toHaveBeenCalled()
-  })
+      expect(openContextMenu).not.toHaveBeenCalled()
+    },
+  )
 })

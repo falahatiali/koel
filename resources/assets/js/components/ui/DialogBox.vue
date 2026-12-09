@@ -2,7 +2,7 @@
   <dialog
     ref="dialog"
     :class="`${type}`"
-    class="rounded-md shadow-xl border-0 p-0 min-w-[320px] max-w-[calc(100vw - 40px)] backdrop:bg-black/50"
+    class="m-auto rounded-xl bg-k-bg text-k-fg-70 shadow-2xl border border-k-fg-10 p-0 min-w-[320px] max-w-[calc(100vw - 40px)] backdrop:bg-black/70"
   >
     <div class="flex gap-5 py-6 px-7">
       <aside>
@@ -21,8 +21,8 @@
       </main>
     </div>
 
-    <footer class="flex justify-end gap-2 px-6 py-4">
-      <Btn v-if="showCancelButton" gray name="cancel" @click.prevent="cancel">Cancel</Btn>
+    <footer class="flex justify-end gap-2 px-6 py-4 bg-k-fg-3">
+      <Btn variant="neutral" v-if="showCancelButton" name="cancel" @click.prevent="cancel">Cancel</Btn>
       <Btn name="ok">OK</Btn>
     </footer>
   </dialog>
@@ -31,10 +31,13 @@
 <script lang="ts" setup>
 import { computed, ref } from 'vue'
 import { faCheck, faExclamation, faInfo, faQuestion, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
+import { useModalDialogs } from '@/composables/useModalDialogs'
 
 import Btn from '@/components/ui/form/Btn.vue'
 
 type DialogType = 'info' | 'success' | 'warning' | 'danger' | 'confirm'
+
+const { showModalDialog } = useModalDialogs()
 
 const dialog = ref<HTMLDialogElement>()
 const type = ref<DialogType>('info')
@@ -47,25 +50,33 @@ const showCancelButton = computed(() => type.value === 'confirm')
 const close = () => dialog.value?.close()
 const cancel = () => dialog.value?.dispatchEvent(new Event('cancel'))
 
-const waitForInput = () => new Promise(resolve => {
-  dialog.value?.addEventListener('cancel', () => {
-    close()
-    resolve(false)
-  }, { once: true })
+const waitForInput = () =>
+  new Promise(resolve => {
+    dialog.value?.addEventListener(
+      'cancel',
+      () => {
+        close()
+        resolve(false)
+      },
+      { once: true },
+    )
 
-  dialog.value?.querySelector('[name=ok]')!.addEventListener('click', () => {
-    close()
-    resolve(true)
-  }, { once: true })
-})
+    dialog.value?.querySelector('[name=ok]')!.addEventListener(
+      'click',
+      () => {
+        close()
+        resolve(true)
+      },
+      { once: true },
+    )
+  })
 
 const show = async (_type: DialogType, _message: string, _title: string = '') => {
   type.value = _type
   message.value = _message
   title.value = _title
 
-  // @ts-ignore
-  dialog.value.showModal()
+  showModalDialog(dialog.value!)
 
   return waitForInput()
 }
@@ -80,24 +91,8 @@ defineExpose({ success, info, warning, error, confirm })
 </script>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
 dialog {
-  --dialog-bg-color: #fff;
-  --dialog-fg-color: #333;
-  --dialog-footer-bg-color: rgba(0, 0, 0, 0.05);
-
-  @media (prefers-color-scheme: dark) {
-    --dialog-bg-color: rgb(38 38 38);
-    --dialog-fg-color: #eee;
-    --dialog-footer-bg-color: rgba(255, 255, 255, 0.02);
-  }
-
-  background: var(--dialog-bg-color);
-  color: var(--dialog-fg-color);
-
-  footer {
-    background: var(--dialog-footer-bg-color);
-  }
-
   &.info aside i {
     @apply bg-blue-100 text-blue-600;
   }

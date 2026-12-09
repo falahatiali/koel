@@ -1,5 +1,5 @@
 <template>
-  <ListSkeleton v-if="loading" />
+  <ListSkeleton v-if="loading" role="status" aria-busy="true" aria-label="Loading" />
   <ul v-else class="w-full space-y-3">
     <ListItem
       v-for="collaborator in collaborators"
@@ -14,7 +14,7 @@
 </template>
 
 <script lang="ts" setup>
-import { sortBy } from 'lodash'
+import { sortBy } from 'lodash-es'
 import type { Ref } from 'vue'
 import { computed, onMounted, ref, toRefs } from 'vue'
 import { playlistCollaborationService } from '@/services/playlistCollaborationService'
@@ -41,18 +41,15 @@ const fetchCollaborators = async () => {
   loading.value = true
 
   try {
-    collaborators.value = sortBy(
-      await playlistCollaborationService.fetchCollaborators(playlist.value),
-      ({ id }) => {
-        if (id === currentUser.value.id) {
-          return 0
-        }
-        if (id === playlist.value.owner_id) {
-          return 1
-        }
-        return 2
-      },
-    )
+    collaborators.value = sortBy(await playlistCollaborationService.fetchCollaborators(playlist.value), ({ id }) => {
+      if (id === currentUser.value.id) {
+        return 0
+      }
+      if (id === playlist.value.owner_id) {
+        return 1
+      }
+      return 2
+    })
   } finally {
     loading.value = false
   }

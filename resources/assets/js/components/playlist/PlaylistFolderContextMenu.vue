@@ -10,67 +10,77 @@
       <template #subMenuItems>
         <MenuItem @click="createPlaylist">New Playlist…</MenuItem>
         <MenuItem @click="createSmartPlaylist">New Smart Playlist…</MenuItem>
+        <MenuItem @click="createFolder">New Folder…</MenuItem>
       </template>
     </MenuItem>
     <Separator />
-    <MenuItem @click="rename">Rename</MenuItem>
+    <MenuItem @click="edit">Edit…</MenuItem>
     <MenuItem @click="destroy">Delete</MenuItem>
   </ul>
 </template>
 
 <script lang="ts" setup>
 import { computed, toRefs } from 'vue'
-import { eventBus } from '@/utils/eventBus'
-import { playlistStore } from '@/stores/playlistStore'
-import { useRouter } from '@/composables/useRouter'
+import { defineAsyncComponent } from '@/utils/helpers'
 import { useContextMenu } from '@/composables/useContextMenu'
+import { useModal } from '@/composables/useModal'
 import { useMessageToaster } from '@/composables/useMessageToaster'
 import { playableStore } from '@/stores/playableStore'
-import { playback } from '@/services/playbackManager'
 import { playlistFolderStore } from '@/stores/playlistFolderStore'
 import { useDialogBox } from '@/composables/useDialogBox'
+import { usePlayCollection } from '@/composables/usePlayCollection'
 
 const props = defineProps<{ folder: PlaylistFolder }>()
 const { folder } = toRefs(props)
 
+const CreatePlaylistForm = defineAsyncComponent(() => import('@/components/playlist/CreatePlaylistForm.vue'))
+const CreateSmartPlaylistForm = defineAsyncComponent(
+  () => import('@/components/playlist/smart-playlist/CreateSmartPlaylistForm.vue'),
+)
+const CreatePlaylistFolderForm = defineAsyncComponent(
+  () => import('@/components/playlist/CreatePlaylistFolderForm.vue'),
+)
+const EditPlaylistFolderForm = defineAsyncComponent(() => import('@/components/playlist/EditPlaylistFolderForm.vue'))
+
 const { MenuItem, Separator, trigger } = useContextMenu()
-const { go, url } = useRouter()
-const { toastWarning, toastSuccess } = useMessageToaster()
+const { openModal } = useModal()
+const { toastSuccess } = useMessageToaster()
 const { showConfirmDialog } = useDialogBox()
 
-const playlistsInFolder = computed(() => folder.value ? playlistStore.byFolder(folder.value) : [])
-const playable = computed(() => playlistsInFolder.value.length > 0)
+const playlistsInFolderTree = computed(() => playlistFolderStore.playlistsInTree(folder.value))
+const playable = computed(() => playlistsInFolderTree.value.length > 0)
 
-const play = () => trigger(async () => {
-  const songs = await playableStore.fetchForPlaylistFolder(folder.value!)
+const { playCollection } = usePlayCollection()
 
-  if (songs.length) {
-    playback().queueAndPlay(songs)
-    go(url('queue'))
-  } else {
-    toastWarning('No songs available.')
-  }
-})
+const playSongs = (shuffle: boolean) =>
+  trigger(() =>
+    playCollection(() => playableStore.fetchForPlaylists(playlistsInFolderTree.value), {
+      shuffle,
+      emptyMessage: 'No songs available.',
+    }),
+  )
 
-const shuffle = () => trigger(async () => {
-  const songs = await playableStore.fetchForPlaylistFolder(folder.value!)
+const play = () => playSongs(false)
+const shuffle = () => playSongs(true)
 
-  if (songs.length) {
-    playback().queueAndPlay(songs, true)
-    go(url('queue'))
-  } else {
-    toastWarning('No songs available.')
-  }
-})
+const createPlaylist = () =>
+  trigger(() => openModal<'CREATE_PLAYLIST_FORM'>(CreatePlaylistForm, { folder: folder.value!, playables: [] }))
+const createSmartPlaylist = () =>
+  trigger(() => openModal<'CREATE_SMART_PLAYLIST_FORM'>(CreateSmartPlaylistForm, { folder: folder.value! }))
+const createFolder = () =>
+  trigger(() => openModal<'CREATE_PLAYLIST_FOLDER_FORM'>(CreatePlaylistFolderForm, { parent: folder.value }))
+const edit = () =>
+  trigger(() => openModal<'EDIT_PLAYLIST_FOLDER_FORM'>(EditPlaylistFolderForm, { folder: folder.value! }))
 
-const createPlaylist = () => trigger(() => eventBus.emit('MODAL_SHOW_CREATE_PLAYLIST_FORM', folder.value!))
-const createSmartPlaylist = () => trigger(() => eventBus.emit('MODAL_SHOW_CREATE_SMART_PLAYLIST_FORM', folder.value!))
-const rename = () => trigger(() => eventBus.emit('MODAL_SHOW_EDIT_PLAYLIST_FOLDER_FORM', folder.value!))
-
-const destroy = () => trigger(async () => {
-  if (await showConfirmDialog(`Delete the playlist folder "${folder.value!.name}"?`)) {
-    await playlistFolderStore.delete(folder.value!)
-    toastSuccess(`Playlist folder "${folder.value!.name}" deleted.`)
-  }
-})
+const destroy = () =>
+  trigger(async () => {
+    if (
+      await showConfirmDialog(
+        `Delete the playlist folder "${folder.value.name}"? Its playlists and subfolders will be kept.`,
+      )
+    ) {
+      await playlistFolderStore.delete(folder.value)
+      toastSuccess(`Playlist folder "${folder.value.name}" deleted.`)
+    }
+  })
 </script>

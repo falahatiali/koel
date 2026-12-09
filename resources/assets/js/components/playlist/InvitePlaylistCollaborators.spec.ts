@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { screen, waitFor } from '@testing-library/vue'
 import { createHarness } from '@/__tests__/TestHarness'
 import { playlistCollaborationService } from '@/services/playlistCollaborationService'
@@ -9,7 +9,7 @@ describe('invitePlaylistCollaborators.vue', () => {
 
   it('works', async () => {
     h.mock(playlistCollaborationService, 'createInviteLink').mockResolvedValue('http://localhost:3000/invite/1234')
-    const playlist = h.factory('playlist')
+    const playlist = h.factory('playlist').make()
 
     h.render(Component, {
       props: {

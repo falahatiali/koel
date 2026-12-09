@@ -2,36 +2,38 @@
 
 namespace Database\Factories;
 
+use App\Models\Podcast;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Str;
 
+/** @extends Factory<Podcast> */
 class PodcastFactory extends Factory
 {
     /** @inheritdoc */
     public function definition(): array
     {
         return [
-            'title' => $this->faker->sentence,
-            'description' => $this->faker->paragraph,
-            'image' => $this->faker->imageUrl(),
-            'link' => $this->faker->url,
-            'url' => $this->faker->url,
-            'author' => $this->faker->name,
+            'title' => fake()->sentence,
+            'description' => fake()->paragraph,
+            'image' => fake()->imageUrl(),
+            'link' => fake()->url,
+            'url' => fake()->unique()->url(),
+            'author' => fake()->name,
             'categories' => [
                 ['text' => 'Technology', 'sub_category' => null],
             ],
-            'explicit' => $this->faker->boolean,
-            'language' => $this->faker->languageCode,
+            'explicit' => fake()->boolean,
+            'language' => fake()->languageCode,
             'metadata' => [
-                'locked' => $this->faker->boolean,
+                'locked' => fake()->boolean,
                 'guid' => Str::uuid()->toString(),
-                'owner' => $this->faker->name,
-                'copyright' => $this->faker->sentence,
+                'owner' => fake()->name,
+                'copyright' => fake()->sentence,
                 'txts' => [],
                 'fundings' => [],
                 'type' => 'episodic',
-                'complete' => $this->faker->boolean,
+                'complete' => fake()->boolean,
             ],
             'added_by' => User::factory(),
             'last_synced_at' => now(),

@@ -2,10 +2,12 @@
 
 namespace Database\Factories;
 
+use App\Models\Interaction;
 use App\Models\Song;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
+/** @extends Factory<Interaction> */
 class InteractionFactory extends Factory
 {
     /** @inheritdoc */
@@ -14,7 +16,7 @@ class InteractionFactory extends Factory
         return [
             'song_id' => Song::factory(),
             'user_id' => User::factory(),
-            'play_count' => $this->faker->randomNumber(),
+            'play_count' => fake()->numberBetween(1, 1_000_000),
             'last_played_at' => now(),
         ];
     }

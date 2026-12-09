@@ -14,9 +14,8 @@ class EventSearchRequest extends Request
 
     public function __construct(
         private readonly string $attractionId,
-        private readonly string $countryCode,
-    ) {
-    }
+        private readonly ?string $countryCode,
+    ) {}
 
     public function resolveEndpoint(): string
     {
@@ -26,17 +25,16 @@ class EventSearchRequest extends Request
     /** @inheritdoc */
     protected function defaultQuery(): array
     {
-        return [
+        return array_filter([
             'attractionId' => $this->attractionId,
             'countryCode' => $this->countryCode,
             'classificationName' => ['Music'],
-        ];
+        ]);
     }
 
     /** @return Collection<TicketmasterEvent>|array<array-key, TicketmasterEvent> */
     public function createDtoFromResponse(Response $response): Collection
     {
-        return collect($response->json('_embedded.events', []))
-            ->map(static fn (array $data) => TicketmasterEvent::fromArray($data));
+        return collect($response->json('_embedded.events', []))->map(TicketmasterEvent::fromArray(...));
     }
 }

@@ -8,7 +8,7 @@ use App\Http\Requests\API\PlaylistFolder\PlaylistFolderUpdateRequest;
 use App\Http\Resources\PlaylistFolderResource;
 use App\Models\PlaylistFolder;
 use App\Models\User;
-use App\Services\PlaylistFolderService;
+use App\Services\Playlist\PlaylistFolderService;
 use Illuminate\Contracts\Auth\Authenticatable;
 
 class PlaylistFolderController extends Controller
@@ -16,9 +16,8 @@ class PlaylistFolderController extends Controller
     /** @param User $user */
     public function __construct(
         private readonly PlaylistFolderService $service,
-        private readonly Authenticatable $user
-    ) {
-    }
+        private readonly Authenticatable $user,
+    ) {}
 
     public function index()
     {
@@ -27,21 +26,25 @@ class PlaylistFolderController extends Controller
 
     public function store(PlaylistFolderStoreRequest $request)
     {
-        return PlaylistFolderResource::make($this->service->createFolder($this->user, $request->name));
+        return PlaylistFolderResource::make($this->service->createFolder(
+            $this->user,
+            $request->name,
+            $request->validated('parent_id'),
+        ));
     }
 
     public function update(PlaylistFolder $playlistFolder, PlaylistFolderUpdateRequest $request)
     {
         $this->authorize('own', $playlistFolder);
 
-        return PlaylistFolderResource::make($this->service->renameFolder($playlistFolder, $request->name));
+        return PlaylistFolderResource::make($this->service->updateFolder($playlistFolder, $request->validated()));
     }
 
     public function destroy(PlaylistFolder $playlistFolder)
     {
         $this->authorize('own', $playlistFolder);
 
-        $playlistFolder->delete();
+        $this->service->deleteFolder($playlistFolder);
 
         return response()->noContent();
     }

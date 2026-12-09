@@ -20,38 +20,50 @@ class FetchRecursiveFolderSongsTest extends PlusTestCase
     #[Test]
     public function includesSongsInNestedFolder(): void
     {
-        /** @var Folder $folder */
-        $folder = Folder::factory()->create(['path' => 'foo']);
+        $folder = Folder::factory()->createOne(['path' => 'foo']);
+        $subfolder = Folder::factory()->for($folder, 'parent')->createOne(['path' => 'foo/bar']);
 
-        /** @var Folder $subfolder */
-        $subfolder = Folder::factory()->for($folder, 'parent')->create(['path' => 'foo/bar']);
+        $irrelevantFolder = Folder::factory()->createOne(['path' => 'foo/baz']);
+        Song::factory()->for($irrelevantFolder)->createOne();
 
-        $irrelevantFolder = Folder::factory()->create(['path' => 'foo/baz']);
-        Song::factory()->for($irrelevantFolder)->create();
-
-        $songs = Song::factory()->for($subfolder)->count(2)->create()
-            ->merge(Song::factory()->for($folder)->count(1)->create());
+        $songs = Song::factory()->for($subfolder)->createMany(2)->push(Song::factory()->for($folder)->createOne());
 
         $response = $this->postAs('/api/songs/by-folders', [
-            'paths' => ['foo', 'foo/bar'],
+            'folders' => [$folder->id, $subfolder->id],
         ]);
 
         self::assertEqualsCanonicalizing($response->json('*.id'), $songs->pluck('id')->all());
     }
 
     #[Test]
-    public function resolveWhenOneOfThePathsIsRoot(): void
+    public function includeSongsInSubfoldersOfTheChosenFolder(): void
     {
-        /** @var Folder $folder */
-        $folder = Folder::factory()->create(['path' => 'foo']);
+        $artistFolder = Folder::factory()->createOne(['path' => 'Rock']);
+        $albumFolder = Folder::factory()->for($artistFolder, 'parent')->createOne(['path' => 'Rock/Album']);
+        $discFolder = Folder::factory()->for($albumFolder, 'parent')->createOne(['path' => 'Rock/Album/CD1']);
+        $songs = Song::factory()
+            ->for($albumFolder)
+            ->createMany(2)
+            ->push(Song::factory()->for($discFolder)->createOne());
 
-        $songs = Song::factory()->for($folder)->count(2)->create()
-            ->merge(Song::factory()->count(1)->create());
+        $response = $this->postAs('/api/songs/by-folders', ['folders' => [$artistFolder->id]]);
+
+        self::assertEqualsCanonicalizing($songs->pluck('id')->all(), $response->json('*.id'));
+    }
+
+    #[Test]
+    public function fetchSongsForASingleFolder(): void
+    {
+        $folder = Folder::factory()->createOne(['path' => 'foo']);
+
+        $folderSongs = Song::factory()->for($folder)->createMany(2);
+        $rootLevelSong = Song::factory()->createOne();
 
         $response = $this->postAs('/api/songs/by-folders', [
-            'paths' => ['', 'foo'],
+            'folders' => [$folder->id],
         ]);
 
-        self::assertEqualsCanonicalizing($response->json('*.id'), $songs->pluck('id')->all());
+        self::assertEqualsCanonicalizing($response->json('*.id'), $folderSongs->pluck('id')->all());
+        self::assertNotContains($rootLevelSong->id, $response->json('*.id'));
     }
 }

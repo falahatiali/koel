@@ -1,31 +1,29 @@
-import { describe, expect, it } from 'vitest'
-import { ref } from 'vue'
+import { describe, expect, it } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
-import { ModalContextKey } from '@/symbols'
 import { embedService } from '@/stores/embedService'
-import { screen, waitFor } from '@testing-library/vue'
+import { fireEvent, screen, waitFor } from '@testing-library/vue'
 import Component from './CreateEmbedForm.vue'
+import { themeStore } from '@/stores/themeStore'
 
 describe('createEmbedForm.vue', () => {
   const h = createHarness()
 
-  const renderComponent = async (embeddable?: Embeddable, embed?: Embed) => {
-    embeddable = embeddable ?? h.factory('playlist')
+  const renderComponent = async (embeddable?: Exclude<Embeddable, UserFavorites>, embed?: Embed) => {
+    embeddable = embeddable ?? h.factory('playlist').make()
 
-    // @ts-ignore
-    embed = embed ?? h.factory('embed', {
-      embeddable_id: embeddable.id,
-      embeddable_type: embeddable.type.slice(0, -1),
-    })
+    embed =
+      embed ??
+      h.factory('embed').make({
+        embeddable_id: embeddable.id,
+        embeddable_type: embeddable.type.slice(0, -1) as Embed['embeddable_type'],
+      })
 
     const resolveEmbedMock = h.mock(embedService, 'resolveForEmbeddable').mockResolvedValue(embed)
     const encryptOptionsMock = h.mock(embedService, 'encryptOptions').mockResolvedValueOnce('encrypted-1')
 
     const rendered = h.render(Component, {
-      global: {
-        provide: {
-          [<symbol>ModalContextKey]: ref({ embeddable }),
-        },
+      props: {
+        embeddable,
       },
     })
 
@@ -77,6 +75,7 @@ describe('createEmbedForm.vue', () => {
 
   it('has a Theme dropdown for Plus user', async () => {
     await h.withPlusEdition(async () => {
+      h.mock(themeStore, 'fetchCustomThemes')
       const { embed, encryptOptionsMock } = await renderComponent()
 
       await h.user.click(screen.getByRole('checkbox', { name: 'Show code' }))
@@ -85,7 +84,11 @@ describe('createEmbedForm.vue', () => {
       screen.getByRole('combobox', { name: 'Layout' })
 
       encryptOptionsMock.mockResolvedValueOnce('encrypted-2')
-      await h.user.selectOptions(screen.getByRole('combobox', { name: 'Theme' }), 'laura')
+
+      // The Theme dropdown is loaded asynchronously, so we need to wait for it to be loaded and rendered
+      await waitFor(async () => {
+        await h.user.selectOptions(screen.getByRole('combobox', { name: 'Theme' }), 'laura')
+      })
 
       const iframe: HTMLIFrameElement = screen.getByTestId('embed-preview-iframe')
       expect(iframe.getAttribute('src')).toBe(`http://test/#/embed/${embed.id}/encrypted-2`)
@@ -111,5 +114,13 @@ describe('createEmbedForm.vue', () => {
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
       expect.stringContaining(`<iframe src="http://test/#/embed/${embed.id}/encrypted-1"`),
     )
+  })
+
+  it('closes on Escape', async () => {
+    const { emitted } = await renderComponent()
+
+    await fireEvent.keyDown(screen.getByRole('combobox', { name: 'Layout' }), { key: 'Escape' })
+
+    expect(emitted().close).toHaveLength(1)
   })
 })

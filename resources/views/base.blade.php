@@ -8,33 +8,50 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="mobile-web-app-capable" content="yes">
 
-    <meta name="theme-color" content="#282828">
-    <meta name="msapplication-navbutton-color" content="#282828">
+    <meta name="theme-color" content="#111111">
+    <meta name="msapplication-navbutton-color" content="#111111">
 
-    <link rel="manifest" href="{{ static_url('manifest.json') }}" />
+    <link rel="stylesheet" href="{{ static_url('css/layer-order.css') }}">
+
+    <link rel="manifest" crossorigin="use-credentials" href="@yield('manifest', route('manifest'))" />
     <meta name="msapplication-config" content="{{ static_url('browserconfig.xml') }}" />
-    <link rel="icon" type="image/x-icon" href="{{ static_url('img/favicon.ico') }}" />
-    <link rel="icon" href="{{ static_url('img/icon.png') }}">
-    <link rel="apple-touch-icon" href="{{ static_url('img/icon.png') }}">
-
-    @unless(License::isPlus())
-        <script src="https://app.lemonsqueezy.com/js/lemon.js" defer></script>
-    @endunless
+    <link rel="icon" type="image/x-icon" href="{{ koel_branding('logo') ?? static_url('img/favicon.ico') }}" />
+    <link rel="icon" href="{{ koel_branding('logo') ?? static_url('img/icon.png') }}">
+    <link rel="apple-touch-icon" href="{{ koel_branding('logo') ?? static_url('img/icon.png') }}">
 
     <script>
         // Work around for "global is not defined" error with local-storage.js
         window.global = window
     </script>
 </head>
-<body>
+<body class="text-k-fg-70">
 <div id="app"></div>
 
 <script>
-    window.BASE_URL = @json(base_url());
-    window.IS_DEMO = @json(config('koel.misc.demo'));
-
-    window.PUSHER_APP_KEY = @json(config('broadcasting.connections.pusher.key'));
-    window.PUSHER_APP_CLUSTER = @json(config('broadcasting.connections.pusher.options.cluster'));
+    @php
+        $koelGlobals = [
+            'base_url' => base_url(),
+            'build' => koel_build_id(),
+            'clean_urls' => (bool) config('koel.clean_urls.enabled'),
+            'is_demo' => config('koel.misc.demo'),
+            'pusher' => [
+                'app_key' => config('broadcasting.connections.pusher.key'),
+                'app_cluster' => config('broadcasting.connections.pusher.options.cluster'),
+            ],
+            'reverb' => config('broadcasting.default') === 'reverb' ? [
+                'app_key' => config('broadcasting.connections.reverb.key'),
+                'host' => config('broadcasting.connections.reverb.options.host'),
+                'port' => (int) config('broadcasting.connections.reverb.options.port'),
+                'tls' => config('broadcasting.connections.reverb.options.useTLS'),
+            ] : null,
+            'branding' => koel_branding(),
+            'gravatar' => [
+                'url' => config('services.gravatar.url'),
+                'default' => config('services.gravatar.default'),
+            ],
+        ];
+    @endphp
+    window.KOEL = @json($koelGlobals);
 </script>
 
 @stack('scripts')

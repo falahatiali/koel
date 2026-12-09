@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Demo;
 
+use App\Enums\Acl\Role;
+use App\Models\User;
 use Jaybizzle\CrawlerDetect\CrawlerDetect;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -28,12 +30,12 @@ class DemoSessionTest extends TestCase
     #[Test]
     public function dynamicallyCreateDemoAccount(): void
     {
-        $this->mock(CrawlerDetect::class)
-            ->expects('isCrawler')
-            ->andReturnFalse();
+        $this->mock(CrawlerDetect::class)->expects('isCrawler')->andReturnFalse();
 
-        $demoAccount = $this->get('/')
-            ->assertSee('window.DEMO_ACCOUNT')
+        $demoAccount = $this
+            ->get('/')
+            ->assertSuccessful()
+            ->assertSee('window.KOEL.demo_account', false)
             ->viewData('demo_account');
 
         self::assertStringEndsWith('@demo.koel.dev', $demoAccount['email']);
@@ -43,15 +45,23 @@ class DemoSessionTest extends TestCase
     #[Test]
     public function useFixedDemoAccountForBots(): void
     {
-        $this->mock(CrawlerDetect::class)
-            ->expects('isCrawler')
-            ->andReturnTrue();
+        $this->mock(CrawlerDetect::class)->expects('isCrawler')->andReturnTrue();
 
-        $this->get('/')
-            ->assertSee('window.DEMO_ACCOUNT')
-            ->assertViewHas('demo_account', [
-                'email' => 'demo@koel.dev',
-                'password' => 'demo',
-            ]);
+        $this->get('/')->assertSee('window.KOEL.demo_account', false)->assertViewHas('demo_account', [
+            'email' => 'demo@koel.dev',
+            'password' => 'demo',
+        ]);
+    }
+
+    #[Test]
+    public function demoAccountIsProvisionedAsUserNotAdmin(): void
+    {
+        $this->mock(CrawlerDetect::class)->expects('isCrawler')->andReturnFalse();
+
+        $this->get('/')->assertSuccessful();
+
+        $demoUser = User::query()->where('email', 'like', '%@demo.koel.dev')->latest('id')->first();
+
+        self::assertSame(Role::USER, $demoUser->role);
     }
 }

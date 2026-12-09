@@ -3,36 +3,38 @@
 namespace App\Console\Commands\Storage;
 
 use App\Models\Setting;
-use Illuminate\Console\Command;
+use App\Services\DotenvEditor;
+use App\Services\SettingService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
-use Jackiedo\DotenvEditor\DotenvEditor;
 
-class SetupLocalStorageCommand extends Command
+use function Laravel\Prompts\confirm;
+use function Laravel\Prompts\text;
+
+class SetupLocalStorageCommand extends SetupStorageCommand
 {
     protected $signature = 'koel:storage:local';
     protected $description = 'Set up the local storage for Koel';
 
-    public function __construct(private readonly DotenvEditor $dotenvEditor)
-    {
-        parent::__construct();
+    public function __construct(
+        DotenvEditor $dotenvEditor,
+        private readonly SettingService $settingService,
+    ) {
+        parent::__construct($dotenvEditor);
     }
 
     public function handle(): int
     {
-        $this->components->info('Setting up local storage for Koel.');
-        $this->components->warn('Changing the storage configuration can cause irreversible data loss.');
-        $this->components->warn('Consider backing up your data before proceeding.');
+        $this->introduceSetup('Setting up local storage for Koel.');
 
-        Setting::set('media_path', $this->askForMediaPath());
+        $this->settingService->updateMediaPath($this->askForMediaPath());
 
         $this->dotenvEditor->setKey('STORAGE_DRIVER', 'local');
-        $this->dotenvEditor->save();
         Artisan::call('config:clear', ['--quiet' => true]);
 
         $this->components->info('Local storage has been set up.');
 
-        if ($this->components->confirm('Would you want to initialize a scan now?', true)) {
+        if (confirm(label: 'Would you want to initialize a scan now?')) {
             $this->call('koel:scan');
         }
 
@@ -41,7 +43,11 @@ class SetupLocalStorageCommand extends Command
 
     private function askForMediaPath(): string
     {
-        $mediaPath = $this->components->ask('Enter the absolute path to your media files', Setting::get('media_path'));
+        $mediaPath = text(
+            label: 'Enter the absolute path to your media files',
+            default: (string) Setting::get('media_path'),
+            hint: 'The path must exist and be readable and writable by the web server user.',
+        );
 
         if (File::isReadable($mediaPath) && File::isWritable($mediaPath)) {
             return $mediaPath;

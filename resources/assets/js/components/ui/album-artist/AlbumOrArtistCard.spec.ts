@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { screen } from '@testing-library/vue'
 import { createHarness } from '@/__tests__/TestHarness'
 import Component from './AlbumOrArtistCard.vue'
@@ -9,7 +9,7 @@ describe('albumOrArtistCard.vue', () => {
   it('emits events on user actions', async () => {
     const { emitted } = h.render(Component, {
       props: {
-        entity: h.factory('album'),
+        entity: h.factory('album').make(),
       },
     })
 

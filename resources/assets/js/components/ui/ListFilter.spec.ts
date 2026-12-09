@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { screen } from '@testing-library/vue'
 import { ref } from 'vue'
-import { FilterKeywordsKey } from '@/symbols'
+import { FilterKeywordsKey } from '@/config/symbols'
 import { createHarness } from '@/__tests__/TestHarness'
 import Component from './ListFilter.vue'
 
@@ -28,7 +28,7 @@ describe('listFilter.vue', () => {
   it('mutates the injected reference', async () => {
     const { keywords } = renderComponent()
 
-    await h.user.click(screen.getByTitle('Filter'))
+    await h.user.click(screen.getByRole('button', { name: 'Filter' }))
     await h.user.type(screen.getByPlaceholderText('Keywords'), 'sample')
 
     expect(keywords.value).toBe('sample')

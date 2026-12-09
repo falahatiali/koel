@@ -1,5 +1,6 @@
 import { reactive, ref } from 'vue'
 import { http } from '@/services/http'
+import { lastWriteWins } from '@/utils/lastWriteWins'
 
 export const defaultPreferences: UserPreferences = {
   volume: 7,
@@ -11,9 +12,15 @@ export const defaultPreferences: UserPreferences = {
     preamp: 0,
     gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   },
-  albums_view_mode: 'thumbnails',
-  artists_view_mode: 'thumbnails',
-  radio_stations_view_mode: 'thumbnails',
+  current_equalizer_preset: {
+    name: 'Default',
+    preamp: 0,
+    gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  },
+  equalizer_presets: [],
+  albums_view_mode: 'grid',
+  artists_view_mode: 'grid',
+  radio_stations_view_mode: 'grid',
   albums_sort_field: 'name',
   artists_sort_field: 'name',
   genres_sort_field: 'name',
@@ -30,6 +37,7 @@ export const defaultPreferences: UserPreferences = {
   radio_stations_favorites_only: false,
   transcode_on_mobile: false,
   transcode_quality: 128,
+  stream_lossless_when_supported: true,
   support_bar_no_bugging: false,
   show_album_art_overlay: true,
   lyrics_zoom_level: 1,
@@ -37,18 +45,40 @@ export const defaultPreferences: UserPreferences = {
   visualizer: 'default',
   active_extra_panel_tab: null,
   make_uploads_public: false,
+  detect_duplicate_uploads: true,
   include_public_media: true,
   continuous_playback: false,
+  crossfade_duration: 0,
+  music_playback_speed: 1,
+  podcast_playback_speed: 1,
+  normalize_volume: true,
+  show_waveform: true,
+  home_blocks_order: [],
 }
 
+const preferenceSavers = new Map<keyof UserPreferences, (value: any) => Promise<boolean>>()
+
 const preferenceStore = {
-  _temporary: false,
+  isTemporary: false,
   initialized: ref(false),
 
   state: reactive<UserPreferences>(defaultPreferences),
 
-  init (preferences: UserPreferences = defaultPreferences) {
+  init(preferences: UserPreferences = defaultPreferences) {
     Object.assign(this.state, preferences)
+
+    for (const key of ['albums_view_mode', 'artists_view_mode', 'radio_stations_view_mode'] as const) {
+      if ((this.state[key] as string) === 'thumbnails') {
+        this.state[key] = 'grid'
+      }
+    }
+    if (this.state.albums_view_mode === 'list') {
+      this.state.albums_view_mode = 'table'
+    }
+    if (this.state.artists_view_mode === 'list') {
+      this.state.artists_view_mode = 'table'
+    }
+
     this.setupProxy()
 
     this.initialized.value = true
@@ -57,7 +87,7 @@ const preferenceStore = {
   /**
    * Proxy the state properties, so that each can be directly accessed using the key.
    */
-  setupProxy () {
+  setupProxy() {
     Object.keys(this.state).forEach(key => {
       Object.defineProperty(this, key, {
         get: (): any => this.get(key),
@@ -67,41 +97,48 @@ const preferenceStore = {
     })
   },
 
-  set (key: keyof UserPreferences, value: any) {
+  set(key: keyof UserPreferences, value: any) {
     if (this.state[key] === value) {
       return
     }
 
     this.state[key] = value
 
-    if (!this._temporary) {
+    if (!this.isTemporary) {
       this.update(key, value)
     } else {
-      this._temporary = false
+      this.isTemporary = false
     }
   },
 
-  get (key: keyof UserPreferences) {
+  get(key: keyof UserPreferences) {
     return this.state?.[key]
   },
 
-  async update (key: keyof UserPreferences, value: any) {
-    await http.silently.patch('me/preferences', { key, value })
+  async update(key: keyof UserPreferences, value: any) {
+    if (!preferenceSavers.has(key)) {
+      preferenceSavers.set(
+        key,
+        lastWriteWins(latestValue => http.silently.withRetries.patch('me/preferences', { key, value: latestValue })),
+      )
+    }
 
-    if (key === 'include_public_media') {
+    const saved = await preferenceSavers.get(key)!(value)
+
+    if (saved && key === 'include_public_media') {
       window.location.reload()
     }
   },
 
   // Calling preferenceStore.temporary.volume = 7 won't trigger saving.
   // This is useful in tests as it doesn't create stray HTTP requests.
-  get temporary () {
-    this._temporary = true
+  get temporary() {
+    this.isTemporary = true
     return this as unknown as ExportedType
   },
 }
 
-type ExportedType = Omit<typeof preferenceStore, 'setupProxy' | '_temporary'> & UserPreferences
+type ExportedType = Omit<typeof preferenceStore, 'setupProxy' | 'isTemporary'> & UserPreferences
 
 const exported = preferenceStore as unknown as ExportedType
 

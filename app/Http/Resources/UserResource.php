@@ -9,7 +9,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 class UserResource extends JsonResource
 {
-    public const JSON_STRUCTURE = [
+    public const array JSON_STRUCTURE = [
         'type',
         'id',
         'name',
@@ -21,18 +21,27 @@ class UserResource extends JsonResource
         'sso_id',
         'is_admin',
         'role',
-        'permissions',
+        'abilities',
+        'subsonic_api_key',
+        'two_factor',
+        'has_password',
+        'permissions' => [
+            'edit',
+            'delete',
+        ],
     ];
 
-    public function __construct(private readonly User $user)
-    {
+    public function __construct(
+        private readonly User $user,
+    ) {
         parent::__construct($user);
     }
 
     /** @inheritdoc */
     public function toArray(Request $request): array
     {
-        $isCurrentUser = $this->user->is($request->user());
+        $currentUser = $request->user();
+        $isCurrentUser = $this->user->is($currentUser);
 
         return [
             'type' => 'users',
@@ -46,10 +55,17 @@ class UserResource extends JsonResource
             'sso_id' => $this->user->sso_id,
             'is_admin' => $this->user->role === Role::ADMIN, // @todo remove this backward-compatibility field
             'role' => $this->user->role,
-            'permissions' => $this->when(
-                $isCurrentUser,
-                fn () => $this->user->getPermissionsViaRoles()->pluck('name')->toArray(),
-            ),
+            'abilities' => $this->when($isCurrentUser, fn () => $this->user
+                ->getPermissionsViaRoles()
+                ->pluck('name')
+                ->toArray()),
+            'subsonic_api_key' => $this->when($isCurrentUser, fn () => $this->user->subsonic_api_key),
+            'two_factor' => $this->when($isCurrentUser, fn () => $this->user->hasTwoFactorEnabled()),
+            'has_password' => $this->when($isCurrentUser, fn () => (bool) $this->user->password),
+            'permissions' => [
+                'edit' => $currentUser->can('update', $this->user),
+                'delete' => $currentUser->can('destroy', $this->user),
+            ],
         ];
     }
 }

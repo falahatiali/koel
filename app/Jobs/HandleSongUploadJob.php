@@ -7,13 +7,14 @@ use App\Models\User;
 use App\Repositories\AlbumRepository;
 use App\Repositories\SongRepository;
 use App\Responses\SongUploadResponse;
-use App\Services\UploadService;
+use App\Services\Upload\UploadService;
 
 class HandleSongUploadJob extends QueuedJob
 {
-    public function __construct(public readonly string $filePath, public readonly User $uploader)
-    {
-    }
+    public function __construct(
+        public readonly string $filePath,
+        public readonly User $uploader,
+    ) {}
 
     public function handle(
         UploadService $uploadService,
@@ -25,7 +26,9 @@ class HandleSongUploadJob extends QueuedJob
         $populatedSong = $songRepository->getOne($song->id, $this->uploader);
         $album = $albumRepository->getOne($populatedSong->album_id, $this->uploader);
 
-        broadcast(SongUploadResponse::make(song: $populatedSong, album: $album));
+        if ($this->wasQueued()) {
+            broadcast(SongUploadResponse::make(song: $populatedSong, album: $album));
+        }
 
         return $song;
     }

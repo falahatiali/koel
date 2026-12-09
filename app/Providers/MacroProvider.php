@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -15,11 +16,39 @@ use Illuminate\Testing\TestResponse;
 
 class MacroProvider extends ServiceProvider
 {
+    public const int WHERE_IN_CHUNK_SIZE = 500;
+
     public function boot(): void
     {
         Collection::macro('orderByArray', function (array $orderBy, string $key = 'id') {
             /** @var Collection $this */
-            return $this->sortBy(static fn ($item) => array_search($item->$key, $orderBy, true))->values();
+            $positions = array_flip(array_values(array_unique($orderBy)));
+
+            return $this->sortBy(static fn ($item): ?int => $positions[$item->$key] ?? null)->values();
+        });
+
+        Builder::macro('getWhereInChunks', function (
+            string $column,
+            array $values,
+            int $chunkSize = MacroProvider::WHERE_IN_CHUNK_SIZE,
+        ): EloquentCollection {
+            /** @var Builder $this */
+            $models = collect(array_unique($values))
+                ->chunk($chunkSize)
+                ->flatMap(fn (Collection $chunk): EloquentCollection => (clone $this)->whereIn($column, $chunk)->get());
+
+            return $this->getModel()->newCollection($models->all());
+        });
+
+        Builder::macro('countWhereInChunks', function (
+            string $column,
+            array $values,
+            int $chunkSize = MacroProvider::WHERE_IN_CHUNK_SIZE,
+        ): int {
+            /** @var Builder $this */
+            return collect(array_unique($values))
+                ->chunk($chunkSize)
+                ->sum(fn (Collection $chunk): int => (clone $this)->whereIn($column, $chunk)->count());
         });
 
         Builder::macro('logSql', function (): Builder {
@@ -29,7 +58,8 @@ class MacroProvider extends ServiceProvider
             return $this;
         });
 
-        DB::macro('dropForeignKeyIfExists', function (string $table, string $column): void { // @phpcs:ignore
+        // @mago-ignore lint:prefer-static-closure
+        DB::macro('dropForeignKeyIfExists', function (string $table, string $column): void {
             $driver = DB::getDriverName();
 
             if (!in_array($driver, ['mysql', 'mariadb', 'pgsql'], true)) {
@@ -51,8 +81,11 @@ class MacroProvider extends ServiceProvider
             } else {
                 $constraint = DB::table('information_schema.table_constraints as tc')
                     ->join('information_schema.key_column_usage as kcu', static function ($join): void {
-                        $join->on('tc.constraint_name', '=', 'kcu.constraint_name')
-                            ->on('tc.constraint_schema', '=', 'kcu.constraint_schema');
+                        $join->on('tc.constraint_name', '=', 'kcu.constraint_name')->on(
+                            'tc.constraint_schema',
+                            '=',
+                            'kcu.constraint_schema',
+                        );
                     })
                     ->select('tc.constraint_name')
                     ->where('tc.constraint_type', 'FOREIGN KEY')
@@ -69,9 +102,10 @@ class MacroProvider extends ServiceProvider
         if (app()->runningUnitTests()) {
             UploadedFile::macro(
                 'fromFile',
-                function (string $path, ?string $name = null): UploadedFile { // @phpcs:ignore
+                // @mago-ignore lint:prefer-static-closure
+                function (string $path, ?string $name = null): UploadedFile {
                     return UploadedFile::fake()->createWithContent($name ?? basename($path), File::get($path));
-                }
+                },
             );
 
             TestResponse::macro('log', function (string $file = 'test-response.json'): TestResponse {

@@ -10,7 +10,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 class PodcastResource extends JsonResource
 {
-    public const JSON_STRUCTURE = [
+    public const array JSON_STRUCTURE = [
         'type',
         'id',
         'url',
@@ -19,10 +19,14 @@ class PodcastResource extends JsonResource
         'link',
         'description',
         'author',
+        'favorite',
+        'rating',
     ];
 
-    public function __construct(private readonly Podcast $podcast, private readonly bool $withSubscriptionData = true)
-    {
+    public function __construct(
+        private readonly Podcast $podcast,
+        private readonly bool $withSubscriptionData = true,
+    ) {
         parent::__construct($this->podcast);
     }
 
@@ -35,7 +39,7 @@ class PodcastResource extends JsonResource
     public function toArray(Request $request): array
     {
         $data = [
-            'type' => 'podcast',
+            'type' => 'podcasts',
             'id' => $this->podcast->id,
             'url' => $this->podcast->url,
             'title' => $this->podcast->title,
@@ -44,6 +48,7 @@ class PodcastResource extends JsonResource
             'description' => $this->podcast->description,
             'author' => $this->podcast->author,
             'favorite' => $this->podcast->favorite,
+            'rating' => (int) ($this->podcast->rating ?? 0),
         ];
 
         if ($this->withSubscriptionData) {

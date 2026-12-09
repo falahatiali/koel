@@ -2,9 +2,10 @@
 
 namespace App\Http\Requests\API\Radio;
 
+use App\Http\Requests\API\Concerns\ValidatesOptionalImage;
+use App\Http\Requests\API\Radio\Concerns\ValidatesRadioStationUrl;
 use App\Http\Requests\API\Request;
-use App\Rules\ValidImageData;
-use App\Rules\ValidRadioStationUrl;
+use App\Models\RadioStation;
 use App\Values\Radio\RadioStationUpdateData;
 use Illuminate\Validation\Rule;
 
@@ -14,25 +15,26 @@ use Illuminate\Validation\Rule;
  * @property-read ?string $logo
  * @property-read ?string $description
  * @property-read ?bool $is_public
+ * @property-read ?string $homepage_url
  */
 class RadioStationUpdateRequest extends Request
 {
+    use ValidatesRadioStationUrl;
+    use ValidatesOptionalImage;
+
     /** @inheritdoc */
     public function rules(): array
     {
+        /** @var RadioStation $station */
+        $station = $this->route('station');
+
         return [
-            'url' => [
-                'required',
-                'url',
-                Rule::unique('radio_stations')->where(function ($query) {
-                    return $query->where('user_id', $this->user()->id);
-                })->ignore($this->route('station')->id), // @phpstan-ignore-line
-                app(ValidRadioStationUrl::class),
-            ],
-            'name' => ['required', 'string', 'max:191'],
-            'logo' => ['nullable', new ValidImageData()],
-            'description' => ['string'],
-            'is_public' => ['boolean'],
+            'url' => $this->radioStationUrlRules($station),
+            'name' => [Rule::required(), Rule::string()->max(191)],
+            'logo' => self::optionalImageRules(),
+            'description' => [Rule::string(), Rule::sometimes(), Rule::nullable()],
+            'is_public' => [Rule::boolean()],
+            'homepage_url' => [Rule::sometimes(), Rule::nullable(), Rule::url()],
         ];
     }
 
@@ -41,9 +43,10 @@ class RadioStationUpdateRequest extends Request
         return RadioStationUpdateData::make(
             name: $this->name,
             url: $this->url,
-            description: $this->description,
-            logo: $this->logo,
-            isPublic: $this->boolean('is_public')
+            description: $this->string('description'),
+            logo: $this->optionalImageInput('logo'),
+            isPublic: $this->boolean('is_public'),
+            homepageUrl: $this->homepage_url,
         );
     }
 }

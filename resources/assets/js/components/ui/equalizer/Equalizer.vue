@@ -1,110 +1,101 @@
 <template>
   <div class="select-none w-full flex flex-col" tabindex="0" @keydown.esc="close">
-    <header>
-      <SelectBox v-model="selectedPresetName" class="!bg-black/30 !text-white" title="Select equalizer">
-        <option :value="null" disabled>Preset</option>
-        <option v-for="preset in presets" :key="preset.name!" :value="preset.name">{{ preset.name }}</option>
-      </SelectBox>
-    </header>
+    <EqualizerHeader
+      :selected-id="selectedId"
+      :is-modified="isModified"
+      :custom-selected="customSelected"
+      @select="applySelection"
+      @save="commitSave"
+      @delete="confirmDelete"
+    />
 
     <main>
-      <div class="t-4 b-5 x-4 p-4 flex justify-between rounded-md bg-black/20">
-        <EqualizerBand ref="preampBandEl" v-model="preampGain" type="preamp" @commit="save">Preamp</EqualizerBand>
-
-        <span
-          class="text-sm h-[100px] w-[20px] flex flex-col justify-between items-center -ml-6 opacity-50"
-        >
-          <span class="leading-none text-k-text-primary">+20</span>
-          <span class="leading-none text-k-text-primary">0</span>
-          <span class="leading-none text-k-text-primary">-20</span>
-        </span>
-
-        <EqualizerBand
-          v-for="band in bands"
-          :key="band.label"
-          ref="filterBandEls"
-          v-model="band.db"
-          @commit="save"
-          @update:model-value="changeFilterGain(band)"
-        >
-          {{ band.label }}
-        </EqualizerBand>
-      </div>
+      <EqualizerBands ref="bandsRef" :bands="bands" @user-change="onUserChange" @commit="save" />
     </main>
 
-    <footer class="border-t-white/5">
-      <Btn @click.prevent="close">Close</Btn>
+    <footer class="border-t-k-fg-5">
+      <Btn variant="neutral" @click.prevent="close">Close</Btn>
     </footer>
   </div>
 </template>
 
 <script lang="ts" setup>
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { equalizerStore } from '@/stores/equalizerStore'
-import type { Band } from '@/services/audioService'
 import { audioService } from '@/services/audioService'
-import { equalizerPresets as presets } from '@/config/audio'
+import { equalizerPresets as builtInPresets } from '@/config/audio'
+import { useDialogBox } from '@/composables/useDialogBox'
 
 import Btn from '@/components/ui/form/Btn.vue'
-import SelectBox from '@/components/ui/form/SelectBox.vue'
-import EqualizerBand from '@/components/ui/equalizer/EqualizerBand.vue'
+import EqualizerBands from '@/components/ui/equalizer/EqualizerBands.vue'
+import EqualizerHeader from '@/components/ui/equalizer/EqualizerHeader.vue'
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 
+const { showConfirmDialog } = useDialogBox()
+
 const bands = audioService.bands
-const preampGain = ref(0)
-const selectedPresetName = ref<EqualizerPreset['name']>(null)
-const preampBandEl = ref<InstanceType<typeof EqualizerBand>>()
-const filterBandEls = ref<InstanceType<typeof EqualizerBand>[]>()
+const selectedId = ref<string | null>(null)
+const bandsRef = ref<InstanceType<typeof EqualizerBands>>()
 
-// A flag to determine if the changes made to the bands are from loading a preset
-// or by user customizing the sliders, in such a case the preset name should
-// be set to null (customized).
-let applyingPreset = false
+const isModified = computed(() => selectedId.value === null)
 
-const loadPreset = async (preset: EqualizerPreset) => {
-  applyingPreset = true
-  preampGain.value = preset.preamp
-  preampBandEl.value?.updateSliderValue(preset.preamp)
+const customSelected = computed(
+  () => selectedId.value !== null && !builtInPresets.some(preset => preset.id === selectedId.value),
+)
 
-  preset.gains.forEach((gain, i) => {
-    bands[i].db = gain
-    audioService.changeFilterGain(bands[i].node, gain)
-    filterBandEls.value![i].updateSliderValue(gain)
-  })
+const save = () =>
+  equalizerStore.saveConfig(
+    selectedId.value === null ? null : (equalizerStore.getPresetById(selectedId.value) ?? null),
+    bandsRef.value?.getPreamp() ?? 0,
+    bands.map(band => band.db),
+  )
 
-  await nextTick()
-  applyingPreset = false
-}
+const applySelection = async (id: string | null) => {
+  selectedId.value = id
 
-const save = () => equalizerStore.saveConfig(selectedPresetName.value, preampGain.value, bands.map(band => band.db))
-const close = () => emit('close')
-
-watch(preampGain, value => {
-  audioService.changePreampGain(value)
-  if (!applyingPreset) {
-    selectedPresetName.value = null
-  }
-})
-
-const changeFilterGain = (band: Band) => {
-  audioService.changeFilterGain(band.node, band.db)
-  if (!applyingPreset) {
-    selectedPresetName.value = null
-  }
-}
-
-watch(selectedPresetName, value => {
-  if (value !== null) {
-    loadPreset(equalizerStore.getPresetByName(value) || presets[0])
+  if (id !== null) {
+    await bandsRef.value?.loadPreset(equalizerStore.getPresetById(id) ?? builtInPresets[0], bands)
   }
 
   save()
-})
+}
 
-onMounted(() => {
-  const { name, preamp } = equalizerStore.getConfig()
-  selectedPresetName.value = name
-  preampGain.value = preamp
+const onUserChange = () => {
+  selectedId.value = null
+}
+
+const commitSave = async (name: string) => {
+  const created = await equalizerStore.saveCustomPreset(
+    name,
+    bandsRef.value?.getPreamp() ?? 0,
+    bands.map(band => band.db),
+  )
+
+  selectedId.value = created.id ?? null
+  save()
+}
+
+const confirmDelete = async () => {
+  if (!customSelected.value || selectedId.value === null) {
+    return
+  }
+
+  if (!(await showConfirmDialog('Delete this preset?'))) {
+    return
+  }
+
+  await equalizerStore.deleteCustomPreset(selectedId.value)
+  selectedId.value = null
+  save()
+}
+
+const close = () => emit('close')
+
+onMounted(async () => {
+  equalizerStore.init()
+  const preset = equalizerStore.getConfig()
+  await bandsRef.value?.loadPreset(preset, bands)
+  selectedId.value = preset.id ?? null
 })
 </script>

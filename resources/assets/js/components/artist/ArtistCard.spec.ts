@@ -1,10 +1,8 @@
 import { screen } from '@testing-library/vue'
-import type { Mock } from 'vitest'
-import { describe, expect, it, vi } from 'vitest'
+import type { Mock } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
-import { downloadService } from '@/services/downloadService'
 import { playbackService } from '@/services/QueuePlaybackService'
-import { commonStore } from '@/stores/commonStore'
 import { playableStore } from '@/stores/playableStore'
 import { artistStore } from '@/stores/artistStore'
 import { useContextMenu } from '@/composables/useContextMenu'
@@ -12,11 +10,13 @@ import { assertOpenContextMenu } from '@/__tests__/assertions'
 import ArtistContextMenu from './ArtistContextMenu.vue'
 import Component from './ArtistCard.vue'
 
+vi.mock('@/composables/useContextMenu')
+
 describe('artistCard.vue', () => {
   const h = createHarness()
 
   const createArtist = (overrides: Partial<Artist> = {}): Artist => {
-    return h.factory('artist', {
+    return h.factory('artist').make({
       id: 'led-zeppelin',
       name: 'Led Zeppelin',
       favorite: false,
@@ -43,37 +43,16 @@ describe('artistCard.vue', () => {
     }
   }
 
-  it('renders', () => expect(renderComponent().html()).toMatchSnapshot())
-
-  it('renders external artist', () => {
-    expect(renderComponent(createArtist({ is_external: true })).html()).toMatchSnapshot()
-  })
-
-  it('downloads', async () => {
-    const mock = h.mock(downloadService, 'fromArtist')
-    renderComponent()
-
-    await h.user.click(screen.getByTitle('Download all songs by Led Zeppelin'))
-    expect(mock).toHaveBeenCalledOnce()
-  })
-
-  it('does not have an option to download if downloading is disabled', async () => {
-    commonStore.state.allows_download = false
-    renderComponent()
-
-    expect(screen.queryByText('Download')).toBeNull()
-  })
-
   it('shuffles', async () => {
     h.createAudioPlayer()
 
-    const songs = h.factory('song', 16)
+    const songs = h.factory('song').make(16)
     const fetchMock = h.mock(playableStore, 'fetchSongsForArtist').mockResolvedValue(songs)
     const playMock = h.mock(playbackService, 'queueAndPlay')
 
     const { artist } = renderComponent()
 
-    await h.user.click(screen.getByTitle('Shuffle all songs by Led Zeppelin'))
+    await h.user.click(screen.getByRole('button', { name: 'Shuffle' }))
     await h.tick()
 
     expect(fetchMock).toHaveBeenCalledWith(artist)
@@ -81,7 +60,6 @@ describe('artistCard.vue', () => {
   })
 
   it('requests context menu', async () => {
-    vi.mock('@/composables/useContextMenu')
     const { openContextMenu } = useContextMenu()
     const { artist } = renderComponent()
     await h.trigger(screen.getByTestId('artist-album-card'), 'contextMenu')

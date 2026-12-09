@@ -13,9 +13,24 @@ class PlaylistPolicy
         return $this->own($user, $playlist) || $playlist->hasCollaborator($user);
     }
 
+    public function embed(User $user, Playlist $playlist): bool
+    {
+        return !$user->isGuest() && $this->access($user, $playlist);
+    }
+
     public function own(User $user, Playlist $playlist): bool
     {
         return $playlist->ownedBy($user);
+    }
+
+    public function edit(User $user, Playlist $playlist): bool
+    {
+        return $this->own($user, $playlist);
+    }
+
+    public function delete(User $user, Playlist $playlist): bool
+    {
+        return $this->own($user, $playlist);
     }
 
     public function download(User $user, Playlist $playlist): bool

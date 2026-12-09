@@ -3,6 +3,7 @@ node_modules
 Homestead.yaml
 Homestead.json
 .env
+/Caddyfile
 .idea
 /_ide_helper.php
 /config.testing
@@ -74,10 +75,6 @@ Temporary Items
 *.swo
 *~
 
-# Cypress
-cypress/screenshots/
-cypress/videos/
-cypress/downloads/
 
 /log
 coverage.xml
@@ -94,3 +91,6 @@ docs/.vitepress/cache
 demo-credits.json
 
 public/sandbox
+public/storage
+build/
+.vitest/

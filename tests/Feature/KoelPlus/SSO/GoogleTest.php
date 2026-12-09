@@ -28,7 +28,10 @@ class GoogleTest extends PlusTestCase
         $response = $this->get('auth/google/callback');
         $response->assertOk();
         $response->assertViewIs('sso-callback');
-        $response->assertViewHas('token');
+        $response->assertViewHas(
+            'loginResponse',
+            static fn (array $loginResponse): bool => isset($loginResponse['token']),
+        );
     }
 
     #[Test]
@@ -48,7 +51,10 @@ class GoogleTest extends PlusTestCase
         $response = $this->get('auth/google/callback');
         $response->assertOk();
         $response->assertViewIs('sso-callback');
-        $response->assertViewHas('token');
+        $response->assertViewHas(
+            'loginResponse',
+            static fn (array $loginResponse): bool => isset($loginResponse['token']),
+        );
     }
 
     #[Test]
@@ -72,6 +78,41 @@ class GoogleTest extends PlusTestCase
         $response = $this->get('auth/google/callback');
         $response->assertOk();
         $response->assertViewIs('sso-callback');
-        $response->assertViewHas('token');
+        $response->assertViewHas(
+            'loginResponse',
+            static fn (array $loginResponse): bool => isset($loginResponse['token']),
+        );
+    }
+
+    #[Test]
+    public function callbackAsksForTheTwoFactorCode(): void
+    {
+        create_user([
+            'sso_provider' => 'Google',
+            'sso_id' => '123',
+            'email' => 'bruce@iron.com',
+            'two_factor_confirmed_at' => now(),
+        ]);
+
+        $googleUser = Mockery::mock(GoogleUser::class, [
+            'getEmail' => 'bruce@iron.com',
+            'getName' => 'Bruce Dickinson',
+            'getAvatar' => 'https://lh3.googleusercontent.com/a/vatar',
+            'getId' => '123',
+        ]);
+
+        Socialite::expects('driver->user')->andReturn($googleUser);
+
+        $response = $this->get('auth/google/callback');
+        $response->assertOk();
+        $response->assertViewIs('sso-callback');
+        $response->assertViewHas(
+            'loginResponse',
+            static fn (array $loginResponse): bool => (
+                $loginResponse['two_factor'] === true
+                && isset($loginResponse['login_token'])
+                && !isset($loginResponse['token'])
+            ),
+        );
     }
 }

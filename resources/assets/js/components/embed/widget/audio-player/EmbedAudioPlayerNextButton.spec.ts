@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
 import { screen } from '@testing-library/vue'
 import Component from './EmbedAudioPlayerNextButton.vue'
@@ -9,7 +9,7 @@ describe('embedPlayerNextButton.vue', async () => {
   it('renders and works', async () => {
     const { emitted } = h.render(Component, {
       props: {
-        playable: h.factory('song'),
+        playable: h.factory('song').make(),
       },
     })
 

@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
 import factory from '@/__tests__/factory'
+import { cache } from '@/services/cache'
 import { http } from '@/services/http'
 import { playableStore } from '@/stores/playableStore'
+import { albumStore } from '@/stores/albumStore'
 import { artistStore } from '@/stores/artistStore'
 
 describe('artistStore', () => {
@@ -13,16 +15,11 @@ describe('artistStore', () => {
     },
   })
 
-  it('gets an artist by ID', () => {
-    const artist = h.factory('artist')
-    artistStore.vault.set(artist.id, artist)
-    expect(artistStore.byId(artist.id)).toEqual(artist)
-  })
-
   it('removes artists by IDs', () => {
-    const artists = h.factory('artist', 3)
+    const artists = h.factory('artist').make(3)
     artists.forEach(artist => artistStore.vault.set(artist.id, artist))
     artistStore.state.artists = artists
+    cache.set(['artist', artists[0].id], artists[0])
 
     artistStore.removeByIds([artists[0].id, artists[1].id])
 
@@ -30,45 +27,33 @@ describe('artistStore', () => {
     expect(artistStore.vault.has(artists[0].id)).toBe(false)
     expect(artistStore.vault.has(artists[1].id)).toBe(false)
     expect(artistStore.state.artists).toEqual([artists[2]])
+    expect(cache.has(['artist', artists[0].id])).toBe(false)
   })
 
   it('identifies an unknown artist', () => {
-    const artist = factory.states('unknown')('artist')
+    const artist = factory('artist').state('unknown').make()
 
     expect(artistStore.isUnknown(artist)).toBe(true)
     expect(artistStore.isUnknown(artist.name)).toBe(true)
-    expect(artistStore.isUnknown(h.factory('artist'))).toBe(false)
+    expect(artistStore.isUnknown(h.factory('artist').make())).toBe(false)
   })
 
   it('identifies the various artist', () => {
-    const artist = factory.states('various')('artist')
+    const artist = factory('artist').state('various').make()
 
     expect(artistStore.isVarious(artist)).toBe(true)
     expect(artistStore.isVarious(artist.name)).toBe(true)
-    expect(artistStore.isVarious(h.factory('artist'))).toBe(false)
+    expect(artistStore.isVarious(h.factory('artist').make())).toBe(false)
   })
 
   it('identifies a standard artist', () => {
-    expect(artistStore.isStandard(factory.states('unknown')('artist'))).toBe(false)
-    expect(artistStore.isStandard(factory.states('various')('artist'))).toBe(false)
-    expect(artistStore.isStandard(h.factory('artist'))).toBe(true)
-  })
-
-  it('syncs artists with the vault', () => {
-    const artist = h.factory('artist', { name: 'Led Zeppelin' })
-
-    artistStore.syncWithVault(artist)
-    expect(artistStore.vault.get(artist.id)).toEqual(artist)
-
-    artist.name = 'Pink Floyd'
-    artistStore.syncWithVault(artist)
-
-    expect(artistStore.vault.size).toBe(1)
-    expect(artistStore.vault.get(artist.id)?.name).toBe('Pink Floyd')
+    expect(artistStore.isStandard(factory('artist').state('unknown').make())).toBe(false)
+    expect(artistStore.isStandard(factory('artist').state('various').make())).toBe(false)
+    expect(artistStore.isStandard(h.factory('artist').make())).toBe(true)
   })
 
   it('resolves an artist', async () => {
-    const artist = h.factory('artist')
+    const artist = h.factory('artist').make()
     const getMock = h.mock(http, 'get').mockResolvedValueOnce(artist)
 
     expect(await artistStore.resolve(artist.id)).toEqual(artist)
@@ -80,37 +65,41 @@ describe('artistStore', () => {
   })
 
   it('paginates', async () => {
-    const artists = h.factory('artist', 3)
+    const artists = h.factory('artist').make(3)
 
     h.mock(http, 'get').mockResolvedValueOnce({
       data: artists,
-      links: {
-        next: '/artists?page=2',
-      },
       meta: {
-        current_page: 1,
+        path: '/artists',
+        per_page: 21,
+        next_cursor: 'eyJuZXh0Ijoi...',
+        prev_cursor: null,
       },
     })
 
-    expect(await artistStore.paginate({
-      favorites_only: false,
-      page: 1,
-      sort: 'name',
-      order: 'asc',
-    })).toEqual(2)
+    expect(
+      await artistStore.paginate({
+        favorites_only: false,
+        cursor: '',
+        sort: 'name',
+        order: 'asc',
+      }),
+    ).toEqual('eyJuZXh0Ijoi...')
 
     expect(artistStore.state.artists).toEqual(artists)
     expect(artistStore.vault.size).toBe(3)
   })
 
   it('toggles favorite', async () => {
-    const artist = h.factory('artist', { favorite: false })
+    const artist = h.factory('artist').make({ favorite: false })
     artistStore.syncWithVault(artist)
 
-    const postMock = h.mock(http, 'post').mockResolvedValueOnce(h.factory('favorite', {
-      favoriteable_type: 'artist',
-      favoriteable_id: artist.id,
-    }))
+    const postMock = h.mock(http, 'post').mockResolvedValueOnce(
+      h.factory('favorite').make({
+        favoriteable_type: 'artist',
+        favoriteable_id: artist.id,
+      }),
+    )
 
     await artistStore.toggleFavorite(artist)
 
@@ -125,7 +114,7 @@ describe('artistStore', () => {
   })
 
   it('updates artist', async () => {
-    const artist = h.factory('artist', { name: 'Led Zeppelin' })
+    const artist = h.factory('artist').make({ name: 'Led Zeppelin' })
     artistStore.syncWithVault(artist)
 
     const updatedArtist = {
@@ -141,21 +130,55 @@ describe('artistStore', () => {
 
     const putMock = h.mock(http, 'put').mockResolvedValue(updatedArtist)
     const syncPropsMock = h.mock(playableStore, 'syncArtistProperties')
+    const syncAlbumPropsMock = h.mock(albumStore, 'syncArtistProperties')
 
     await artistStore.update(artist, updateData)
 
     expect(putMock).toHaveBeenCalledWith(`artists/${artist.id}`, updateData)
     expect(syncPropsMock).toHaveBeenCalledWith(updatedArtist)
+    expect(syncAlbumPropsMock).toHaveBeenCalledWith(updatedArtist)
   })
 
-  it('removes image', async () => {
-    const artist = h.factory('artist')
+  it('moves the songs and albums of a merged artist to the kept artist', async () => {
+    const artist = h.factory('artist').make()
+    const keptArtist = h.factory('artist').make()
     artistStore.syncWithVault(artist)
-    const deleteMock = h.mock(http, 'delete').mockResolvedValue(null)
+    const [mergedAlbum] = albumStore.syncWithVault(
+      h.factory('album').make({ artist_id: artist.id, name: 'Greatest Hits' }),
+    )
+    const keptAlbum = h.factory('album').make({ artist_id: keptArtist.id, name: 'Greatest Hits' })
+    const [song] = playableStore.syncWithVault(
+      h.factory('song').make({ artist_id: artist.id, album_id: mergedAlbum.id }),
+    ) as Song[]
+    h.mock(http, 'put').mockResolvedValueOnce(keptArtist)
+    h.mock(http, 'get').mockResolvedValueOnce([keptAlbum])
 
-    await artistStore.removeImage(artist)
+    const result = await artistStore.update(artist, { name: keptArtist.name, merge: true })
 
-    expect(deleteMock).toHaveBeenCalledWith(`artists/${artist.id}/image`)
-    expect(artistStore.byId(artist.id)?.image).toBe('')
+    expect(result.id).toBe(keptArtist.id)
+    expect(artistStore.byId(artist.id)).toBeUndefined()
+    expect(albumStore.byId(mergedAlbum.id)).toBeUndefined()
+    expect(song.artist_id).toBe(keptArtist.id)
+    expect(song.album_id).toBe(keptAlbum.id)
+  })
+
+  it('favorites several at once', async () => {
+    const artists = h.factory('artist').make({ favorite: false }, 2)
+    const postMock = h.mock(http, 'post')
+
+    await artistStore.favorite(artists)
+
+    expect(postMock).toHaveBeenCalledWith('favorites', { type: 'artist', ids: artists.map(({ id }) => id) })
+    expect(artists.every(({ favorite }) => favorite)).toBe(true)
+  })
+
+  it('undoes favorite of several at once', async () => {
+    const artists = h.factory('artist').make({ favorite: true }, 2)
+    const deleteMock = h.mock(http, 'delete')
+
+    await artistStore.undoFavorite(artists)
+
+    expect(deleteMock).toHaveBeenCalledWith('favorites', { type: 'artist', ids: artists.map(({ id }) => id) })
+    expect(artists.some(({ favorite }) => favorite)).toBe(false)
   })
 })

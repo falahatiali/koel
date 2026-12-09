@@ -1,30 +1,31 @@
 <template>
   <article>
-    <button ref="button" class="w-full focus:text-k-highlight" title="Sort" @click.stop="trigger">
+    <button ref="button" class="w-full focus:text-k-highlight">
       <Icon v-if="sortable" :icon="faSort" />
       <Icon v-else :icon="faEllipsis" />
+      <span class="sr-only">{{ sortable ? 'Sort and columns' : 'Columns' }}</span>
     </button>
-    <OnClickOutside @trigger="hide">
-      <menu ref="menu" class="context-menu normal-case tracking-normal">
+    <Popover ref="popover" :anchor="button" placement="bottom-end" class="context-menu normal-case tracking-normal">
+      <menu>
         <li
           v-for="item in menuItems"
           :key="item.label"
           :class="currentlySortedBy(item.field) && 'active'"
-          class="cursor-pointer flex justify-between !pl-3 hover:!bg-white/10"
+          class="cursor-pointer group flex justify-between pl-3! hover:bg-k-highlight! hover:text-k-highlight-fg!"
           @click="sortable && sort(item.field)"
         >
           <label
             v-if="shouldShowColumnVisibilityCheckboxes()"
             class="w-4 mr-2.5 flex items-center"
-            @click.stop="item.visibilityToggleable && toggleColumn(item.column!)"
+            @click.stop="toggle(item)"
           >
             <input
               :checked="shouldShowColumn(item.column!)"
               :disabled="!item.visibilityToggleable"
-              :title="item.visibilityToggleable ? `Click to toggle the ${item.label} column` : ''"
-              class="disabled:opacity-20 bg-white h-4 aspect-square rounded checked:border-white/75 checked:border-2 checked:bg-k-highlight"
+              :aria-label="`Show the ${item.label} column`"
+              class="disabled:opacity-20 disabled:cursor-not-allowed bg-k-fg group-hover:border-k-highlight-fg h-4 aspect-square rounded-sm checked:border-k-fg-70 checked:border-2 checked:bg-k-highlight"
               type="checkbox"
-            >
+            />
           </label>
           <span class="flex-1 text-left">{{ item.label }}</span>
           <span class="icon hidden ml-3">
@@ -34,38 +35,46 @@
           </span>
         </li>
       </menu>
-    </OnClickOutside>
+    </Popover>
   </article>
 </template>
 
 <script lang="ts" setup>
-import { isEqual } from 'lodash'
+import { isEqual } from 'lodash-es'
 import { faArrowDown, faArrowUp, faCheck, faEllipsis, faSort } from '@fortawesome/free-solid-svg-icons'
-import { OnClickOutside } from '@vueuse/components'
-import { computed, onBeforeUnmount, onMounted, ref, toRefs } from 'vue'
-import { useFloatingUi } from '@/composables/useFloatingUi'
+import { computed, ref, toRefs } from 'vue'
 import { arrayify } from '@/utils/helpers'
 import type { getPlayableCollectionContentType } from '@/utils/typeGuards'
-import { usePlayableListColumnVisibility } from '@/composables/usePlayableListColumnVisibility'
+import { useTableColumnVisibility } from '@/composables/useTableColumnVisibility'
+import { playableListColumnConfig } from '@/config/tables'
 
-const props = withDefaults(defineProps<{
-  sortable?: boolean
-  field?: MaybeArray<PlayableListSortField> // the current field(s) being sorted by
-  order?: SortOrder
-  hasCustomOrderSort?: boolean // whether to provide "custom order" sort (like for playlists)
-  contentType?: ReturnType<typeof getPlayableCollectionContentType>
-}>(), {
-  sortable: true,
-  field: 'title',
-  order: 'asc',
-  hasCustomOrderSort: false,
-  contentType: 'songs',
-})
+import Popover from '@/components/ui/Popover.vue'
+
+const props = withDefaults(
+  defineProps<{
+    sortable?: boolean
+    field?: MaybeArray<PlayableListSortField> // the current field(s) being sorted by
+    order?: SortOrder
+    hasCustomOrderSort?: boolean // whether to provide "custom order" sort (like for playlists)
+    contentType?: ReturnType<typeof getPlayableCollectionContentType>
+    collaborative?: boolean
+  }>(),
+  {
+    sortable: true,
+    field: 'title',
+    order: 'asc',
+    hasCustomOrderSort: false,
+    contentType: 'songs',
+    collaborative: false,
+  },
+)
 
 const emit = defineEmits<{ (e: 'sort', field: MaybeArray<PlayableListSortField>): void }>()
 
+type ConfigurableColumn = (typeof playableListColumnConfig.validColumns)[number]
+
 interface MenuItem {
-  column?: PlayableListColumnName
+  column?: ConfigurableColumn
   label: string
   field: MaybeArray<PlayableListSortField>
   visibilityToggleable: boolean
@@ -75,12 +84,12 @@ const {
   shouldShowColumn,
   toggleColumn,
   isConfigurable: shouldShowColumnVisibilityCheckboxes,
-} = usePlayableListColumnVisibility()
+} = useTableColumnVisibility(playableListColumnConfig)
 
-const { field, order, hasCustomOrderSort, contentType } = toRefs(props)
+const { field, order, hasCustomOrderSort, contentType, collaborative } = toRefs(props)
 
 const button = ref<HTMLButtonElement>()
-const menu = ref<HTMLDivElement>()
+const popover = ref<InstanceType<typeof Popover>>()
 
 const menuItems = computed(() => {
   const title: MenuItem = { column: 'title', label: 'Title', field: 'title', visibilityToggleable: false }
@@ -98,6 +107,8 @@ const menuItems = computed(() => {
   const time: MenuItem = { column: 'duration', label: 'Time', field: 'length', visibilityToggleable: true }
   const genre: MenuItem = { column: 'genre', label: 'Genre', field: 'genre', visibilityToggleable: true }
   const year: MenuItem = { column: 'year', label: 'Year', field: 'year', visibilityToggleable: true }
+  const rating: MenuItem = { column: 'rating', label: 'Rating', field: 'rating', visibilityToggleable: true }
+  const favorite: MenuItem = { column: 'favorite', label: 'Favorite', field: 'favorite', visibilityToggleable: true }
 
   const dateAdded: MenuItem = {
     label: 'Date Added',
@@ -116,12 +127,30 @@ const menuItems = computed(() => {
 
   const customOrder: MenuItem = { label: 'Custom Order', field: 'position', visibilityToggleable: false }
 
-  let items: MenuItem[] = [title, album, artist, track, genre, year, time, dateAdded]
+  const collaborator: MenuItem = {
+    column: 'playlist_collaborator',
+    label: 'User',
+    field: 'collaboration.user.name',
+    visibilityToggleable: true,
+  }
+
+  const contributedAt: MenuItem = {
+    column: 'playlist_added_at',
+    label: 'Contributed',
+    field: 'collaboration.added_at',
+    visibilityToggleable: true,
+  }
+
+  let items: MenuItem[] = [title, album, artist, track, genre, year, rating, time, favorite, dateAdded]
 
   if (contentType.value === 'episodes') {
-    items = [title, podcast, author, time, dateAdded]
+    items = [title, podcast, author, rating, time, favorite, dateAdded]
   } else if (contentType.value === 'mixed') {
-    items = [title, albumOrPodcast, artistOrAuthor, time, dateAdded]
+    items = [title, albumOrPodcast, artistOrAuthor, rating, time, favorite, dateAdded]
+  }
+
+  if (collaborative.value) {
+    items.push(collaborator, contributedAt)
   }
 
   if (hasCustomOrderSort.value) {
@@ -131,29 +160,34 @@ const menuItems = computed(() => {
   return items
 })
 
-const { setup, teardown, trigger, hide } = useFloatingUi(button, menu, {
-  placement: 'bottom-end',
-  useArrow: false,
-  autoTrigger: false,
-})
-
 const sort = (field: MaybeArray<PlayableListSortField>) => {
   emit('sort', field)
-  hide()
+  popover.value?.hide()
+}
+
+const toggle = (item: MenuItem) => {
+  if (!item.visibilityToggleable || !item.column) {
+    return
+  }
+
+  toggleColumn(item.column)
+  popover.value?.hide()
 }
 
 const currentlySortedBy = (field: MaybeArray<PlayableListSortField>) => isEqual(arrayify(field), arrayify(props.field))
-
-onMounted(() => menu.value && setup())
-onBeforeUnmount(() => teardown())
 </script>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
 .active {
-  @apply bg-k-highlight text-k-text-primary;
+  @apply bg-k-highlight text-k-highlight-fg;
 
   .icon {
     @apply block;
+  }
+
+  input {
+    @apply border-k-highlight-fg!;
   }
 }
 </style>

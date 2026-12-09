@@ -2,32 +2,40 @@
 
 namespace App\Models;
 
+use Database\Factories\SettingFactory;
+use Illuminate\Database\Eloquent\Attributes\Table;
+use Illuminate\Database\Eloquent\Attributes\Unguarded;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use OwenIt\Auditing\Auditable;
 use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
 
 /**
+ * @property int $id
+ * @property ?string $organization_id
  * @property string $key
  * @property mixed $value
  *
- * @method static self find(string $key)
+ * @method static SettingFactory factory(...$parameters)
  */
+#[Table(timestamps: false)]
+#[Unguarded]
 class Setting extends Model implements AuditableContract
 {
     use Auditable;
     use HasFactory;
 
-    protected $primaryKey = 'key';
-    protected $keyType = 'string';
-    public $timestamps = false;
-    protected $guarded = [];
-
-    protected $casts = ['value' => 'json'];
-
-    public static function get(string $key): mixed
+    protected function casts(): array
     {
-        return self::find($key)?->value;
+        return ['value' => 'json'];
+    }
+
+    /**
+     * @param ?Organization $organization the organization the setting belongs to, or null for an install-wide one
+     */
+    public static function get(string $key, ?Organization $organization = null): mixed
+    {
+        return self::query()->where('key', $key)->where('organization_id', $organization?->id)->first()?->value;
     }
 
     /**
@@ -35,17 +43,18 @@ class Setting extends Model implements AuditableContract
      *
      * @param array|string $key the key of the setting, or an associative array of settings,
      *                            in which case $value will be discarded
+     * @param ?Organization $organization the organization the setting belongs to, or null for an install-wide one
      */
-    public static function set(array|string $key, $value = ''): void
+    public static function set(array|string $key, $value = '', ?Organization $organization = null): void
     {
         if (is_array($key)) {
             foreach ($key as $k => $v) {
-                self::set($k, $v);
+                self::set($k, $v, $organization);
             }
 
             return;
         }
 
-        self::query()->updateOrCreate(compact('key'), compact('value'));
+        self::query()->updateOrCreate(['key' => $key, 'organization_id' => $organization?->id], compact('value'));
     }
 }

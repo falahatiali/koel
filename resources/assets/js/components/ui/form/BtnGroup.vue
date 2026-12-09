@@ -5,10 +5,15 @@
 </template>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
 .btn-group {
   :deep(button) {
     &:not(:first-child) {
       @apply rounded-none;
+    }
+
+    &:not(:first-of-type) {
+      @apply border-l-k-fg-10;
     }
 
     &:first-of-type {
@@ -20,7 +25,7 @@
     }
 
     &:only-of-type {
-      @apply rounded;
+      @apply rounded-sm;
     }
   }
 

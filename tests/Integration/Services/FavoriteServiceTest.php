@@ -6,10 +6,12 @@ use App\Events\MultipleSongsLiked;
 use App\Events\MultipleSongsUnliked;
 use App\Events\SongFavoriteToggled;
 use App\Models\Album;
+use App\Models\Contracts\Favoriteable;
 use App\Models\Favorite;
 use App\Models\Song;
 use App\Services\FavoriteService;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -33,9 +35,7 @@ class FavoriteServiceTest extends TestCase
         Event::fake(SongFavoriteToggled::class);
 
         $user = create_user();
-
-        /** @var Song $song */
-        $song = Song::factory()->create();
+        $song = Song::factory()->createOne();
 
         $this->service->toggleFavorite($song, $user);
 
@@ -49,14 +49,29 @@ class FavoriteServiceTest extends TestCase
     }
 
     #[Test]
+    public function toggleFavoriteAssignsIncrementingPosition(): void
+    {
+        Event::fake(SongFavoriteToggled::class);
+
+        $user = create_user();
+        $songs = Song::factory()->createMany(3);
+
+        $this->service->toggleFavorite($songs[0], $user);
+        $this->service->toggleFavorite($songs[1], $user);
+        $this->service->toggleFavorite($songs[2], $user);
+
+        $positions = Favorite::query()->where('user_id', $user->id)->orderBy('position')->pluck('position')->toArray();
+
+        self::assertSame([0, 1, 2], $positions);
+    }
+
+    #[Test]
     public function toggleFavoriteToFalse(): void
     {
         Event::fake(SongFavoriteToggled::class);
 
         $user = create_user();
-
-        /** @var Favorite $favorite */
-        $favorite = Favorite::factory()->for($user)->create();
+        $favorite = Favorite::factory()->for($user)->createOne();
 
         $this->service->toggleFavorite($favorite->favoriteable, $user);
         $this->assertDatabaseMissing(Favorite::class, ['id' => $favorite->id]);
@@ -70,9 +85,7 @@ class FavoriteServiceTest extends TestCase
         Event::fake(SongFavoriteToggled::class);
 
         $user = create_user();
-
-        /** @var Album $album */
-        $album = Album::factory()->create();
+        $album = Album::factory()->createOne();
 
         $this->service->toggleFavorite($album, $user);
 
@@ -91,7 +104,7 @@ class FavoriteServiceTest extends TestCase
         Event::fake(MultipleSongsLiked::class);
 
         /** @var Collection<int, Song> $songs */
-        $songs = Song::factory()->count(2)->create();
+        $songs = Song::factory()->createMany(2);
         $user = create_user();
 
         $this->service->batchFavorite($songs, $user); // @phpstan-ignore-line
@@ -110,6 +123,30 @@ class FavoriteServiceTest extends TestCase
     }
 
     #[Test]
+    public function batchFavoriteStoresAllItemsAcrossChunks(): void
+    {
+        Event::fake(MultipleSongsLiked::class);
+
+        /** @var Collection<int, Model> $songs */
+        $songs = Song::factory()->createMany(3);
+        $user = create_user();
+
+        (new FavoriteService(upsertChunkSize: 2))->batchFavorite($songs, $user);
+
+        self::assertEqualsCanonicalizing(
+            $songs->modelKeys(),
+            Favorite::query()->whereBelongsTo($user)->pluck('favoriteable_id')->all(),
+        );
+
+        self::assertSame(
+            [0, 1, 2],
+            Favorite::query()->whereBelongsTo($user)->orderBy('position')->pluck('position')->all(),
+        );
+
+        Event::assertDispatchedTimes(MultipleSongsLiked::class, 1);
+    }
+
+    #[Test]
     public function batchUndoFavorite(): void
     {
         Event::fake(MultipleSongsUnliked::class);
@@ -119,10 +156,12 @@ class FavoriteServiceTest extends TestCase
         /** @var Collection<int, Favorite> $favorites */
         $favorites = Favorite::factory()->for($user)->count(2)->create();
 
-        $this->service->batchUndoFavorite(
-            $favorites->map(static fn (Favorite $favorite) => $favorite->favoriteable),
-            $user,
-        );
+        $this->service->batchUndoFavorite($favorites->map(static function (Favorite $favorite): Favoriteable&Model {
+            $entity = $favorite->favoriteable;
+            self::assertInstanceOf(Model::class, $entity);
+
+            return $entity;
+        }), $user);
 
         foreach ($favorites as $favorite) {
             $this->assertDatabaseMissing(Favorite::class, ['id' => $favorite->id]);
@@ -131,5 +170,24 @@ class FavoriteServiceTest extends TestCase
         Event::assertDispatched(MultipleSongsUnliked::class, static function (MultipleSongsUnliked $event) use ($user) {
             return $event->songs->count() === 2 && $event->user->is($user);
         });
+    }
+
+    #[Test]
+    public function transferFavoritesSkipsUsersWhoAlreadyFavoriteTheTarget(): void
+    {
+        $source = Album::factory()->createOne();
+        $target = Album::factory()->createOne();
+        $movingFavorite = Favorite::factory()->for($source, 'favoriteable')->createOne();
+        $duplicateUser = create_user();
+        Favorite::factory()->for($duplicateUser)->for($source, 'favoriteable')->createOne();
+        $keptFavorite = Favorite::factory()->for($duplicateUser)->for($target, 'favoriteable')->createOne();
+
+        $this->service->transferFavorites($source, $target);
+
+        self::assertSame(0, $source->favorites()->count());
+        self::assertEqualsCanonicalizing(
+            [$movingFavorite->id, $keptFavorite->id],
+            $target->favorites()->pluck('id')->all(),
+        );
     }
 }

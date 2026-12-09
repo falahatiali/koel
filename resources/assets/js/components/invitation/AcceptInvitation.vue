@@ -3,7 +3,7 @@
     <form
       v-if="userProspect"
       autocomplete="off"
-      class="w-full sm:w-[320px] p-7 sm:bg-white/10 rounded-lg flex flex-col space-y-5"
+      class="w-full sm:w-[320px] p-7 sm:bg-k-fg-10 rounded-lg flex flex-col space-y-5"
       @submit.prevent="submit"
     >
       <header class="mb-4">
@@ -17,13 +17,7 @@
 
       <FormRow>
         <template #label>Your name</template>
-        <TextInput
-          v-model="name"
-          v-koel-focus
-          data-testid="name"
-          placeholder="Erm… Bruce Dickinson?"
-          required
-        />
+        <TextInput v-model="name" v-koel-focus data-testid="name" placeholder="Erm… Bruce Dickinson?" required />
       </FormRow>
 
       <FormRow>
@@ -33,8 +27,10 @@
       </FormRow>
 
       <FormRow>
-        <Btn :disabled="loading" data-testid="submit" type="submit">Accept &amp; Log In</Btn>
+        <Btn :disabled="loading" class="w-full" data-testid="submit" type="submit">Accept &amp; Log In</Btn>
       </FormRow>
+
+      <HookSlot :context="{ email: userProspect.email }" name="accept-invitation-form.footer" />
     </form>
   </div>
 </template>
@@ -49,6 +45,7 @@ import Btn from '@/components/ui/form/Btn.vue'
 import PasswordField from '@/components/ui/form/PasswordField.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
 import FormRow from '@/components/ui/form/FormRow.vue'
+import HookSlot from '@/components/utils/HookSlot.vue'
 
 const { getRouteParam } = useRouter()
 const { handleHttpError } = useErrorHandler('dialog')

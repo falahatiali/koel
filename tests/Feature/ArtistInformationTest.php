@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Artist;
-use App\Services\EncyclopediaService;
+use App\Services\Integrations\EncyclopediaService;
 use App\Values\Artist\ArtistInformation;
 use Mockery;
 use PHPUnit\Framework\Attributes\Test;
@@ -16,12 +16,11 @@ class ArtistInformationTest extends TestCase
     {
         config(['koel.services.lastfm.key' => 'foo']);
         config(['koel.services.lastfm.secret' => 'geheim']);
-
-        /** @var Artist $artist */
-        $artist = Artist::factory()->create();
+        $artist = Artist::factory()->createOne();
 
         $lastfm = $this->mock(EncyclopediaService::class);
-        $lastfm->expects('getArtistInformation')
+        $lastfm
+            ->expects('getArtistInformation')
             ->with(Mockery::on(static fn (Artist $a) => $a->is($artist)))
             ->andReturn(ArtistInformation::make(
                 url: 'https://lastfm.com/artist/foo',
@@ -32,8 +31,7 @@ class ArtistInformationTest extends TestCase
                 ],
             ));
 
-        $this->getAs("api/artists/{$artist->id}/information")
-            ->assertJsonStructure(ArtistInformation::JSON_STRUCTURE);
+        $this->getAs("api/artists/{$artist->id}/information")->assertJsonStructure(ArtistInformation::JSON_STRUCTURE);
     }
 
     #[Test]
@@ -42,7 +40,22 @@ class ArtistInformationTest extends TestCase
         config(['koel.services.lastfm.key' => null]);
         config(['koel.services.lastfm.secret' => null]);
 
-        $this->getAs('api/artists/' . Artist::factory()->create()->id . '/information')
-            ->assertJsonStructure(ArtistInformation::JSON_STRUCTURE);
+        $this->getAs(
+            'api/artists/' . Artist::factory()->createOne()->id . '/information',
+        )->assertJsonStructure(ArtistInformation::JSON_STRUCTURE);
+    }
+
+    #[Test]
+    public function showTheUsersDescriptionInsteadOfTheFetchedOne(): void
+    {
+        config(['koel.services.lastfm.key' => null]);
+        config(['koel.services.lastfm.secret' => null]);
+
+        $artist = Artist::factory()->createOne(['description' => '<p>My own words</p>']);
+
+        $this
+            ->getAs("api/artists/{$artist->id}/information")
+            ->assertJsonPath('bio.summary', '<p>My own words</p>')
+            ->assertJsonPath('bio.full', '<p>My own words</p>');
     }
 }

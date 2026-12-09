@@ -11,14 +11,15 @@ use App\Http\Integrations\Lastfm\Requests\GetArtistInfoRequest;
 use App\Http\Integrations\Spotify\SpotifyClient;
 use App\Http\Integrations\YouTube\Requests\SearchVideosRequest;
 use App\Http\Integrations\YouTube\YouTubeConnector;
-use App\Models\Artist;
 use App\Models\Setting;
 use App\Models\Song;
 use App\Models\User;
-use App\Services\LastfmService;
+use App\Repositories\OrganizationRepository;
+use App\Services\Image\ImageWriter;
+use App\Services\Integrations\LastfmService;
+use App\Services\Integrations\SpotifyService;
+use App\Services\Integrations\YouTubeService;
 use App\Services\SongStorages\SongStorage;
-use App\Services\SpotifyService;
-use App\Services\YouTubeService;
 use Closure;
 use Exception;
 use Illuminate\Console\Command;
@@ -33,12 +34,20 @@ use Throwable;
 use TiBeN\CrontabManager\CrontabAdapter;
 use TiBeN\CrontabManager\CrontabRepository;
 
+// @mago-ignore lint:too-many-methods,cyclomatic-complexity,kan-defect
 class DoctorCommand extends Command
 {
     protected $signature = 'koel:doctor';
     protected $description = 'Check Koel setup';
 
     private array $errors = [];
+
+    public function __construct(
+        private readonly YouTubeService $youTubeService,
+        private readonly OrganizationRepository $organizationRepository,
+    ) {
+        parent::__construct();
+    }
 
     public function handle(): int
     {
@@ -68,6 +77,7 @@ class DoctorCommand extends Command
         $this->checkFullTextSearch();
         $this->checkApiHealth();
         $this->checkFFMpeg();
+        $this->checkImageWriting();
         $this->checkPhpExtensions();
         $this->checkPhpConfiguration();
         $this->checkStreamingMethod();
@@ -166,11 +176,8 @@ class DoctorCommand extends Command
             /** @var LastfmConnector $connector */
             $connector = app(LastfmConnector::class);
 
-            /** @var Artist $artist */
-            $artist = Artist::factory()->make(['name' => 'Pink Floyd']);
-
             try {
-                $dto = $connector->send(new GetArtistInfoRequest($artist))->dto();
+                $dto = $connector->send(new GetArtistInfoRequest('Pink Floyd'))->dto();
 
                 if (!$dto) {
                     throw new Exception('No data returned.');
@@ -183,27 +190,24 @@ class DoctorCommand extends Command
             }
         }
 
-        if (!YouTubeService::enabled()) {
-            $this->reportWarning('YouTube integration', 'Not available');
-        } else {
-            /** @var YouTubeConnector $connector */
-            $connector = app(YouTubeConnector::class);
+        try {
+            $youTubeApiKey = $this->youTubeService->getApiKey($this->organizationRepository->getDefault());
 
-            /** @var Song $artist */
-            $song = Song::factory()->forArtist(['name' => 'Pink Floyd'])->make(['title' => 'Comfortably Numb']); // @phpstan-ignore-line
-
-            try {
-                $object = $connector->send(new SearchVideosRequest($song))->object();
+            if (!$youTubeApiKey) {
+                $this->reportWarning('YouTube integration', 'Not available');
+            } else {
+                $connector = new YouTubeConnector($youTubeApiKey);
+                $object = $connector->send(new SearchVideosRequest('Pink Floyd Comfortably Numb'))->object();
 
                 if (object_get($object, 'error')) {
                     throw new Exception(object_get($object, 'error.message'));
                 }
 
                 $this->reportSuccess('YouTube integration');
-            } catch (Throwable $e) {
-                $this->collectError($e);
-                $this->reportError('YouTube integration');
             }
+        } catch (Throwable $e) {
+            $this->collectError($e);
+            $this->reportError('YouTube integration');
         }
 
         if (!SpotifyService::enabled()) {
@@ -214,13 +218,7 @@ class DoctorCommand extends Command
             Cache::forget(SpotifyClient::ACCESS_TOKEN_CACHE_KEY);
 
             try {
-                /** @var Artist $artist */
-                $artist = Artist::factory()->make([
-                    'id' => 999,
-                    'name' => 'Pink Floyd',
-                ]);
-
-                $image = $service->tryGetArtistImage($artist);
+                $image = $service->tryGetArtistImage('Pink Floyd');
 
                 if (!$image) {
                     throw new Exception('No result returned.');
@@ -275,7 +273,7 @@ class DoctorCommand extends Command
     private function checkApiHealth(): void
     {
         try {
-            Http::get(config('app.url') . '/api/ping');
+            Http::get(app_url('api/ping'));
             $this->reportSuccess('API is healthy');
         } catch (Throwable $e) {
             $this->collectError($e);
@@ -350,6 +348,17 @@ class DoctorCommand extends Command
         $this->assertDirectoryPermissions(base_path('storage/framework/sessions'), 'Session');
         $this->assertDirectoryPermissions(base_path('storage/framework/cache'), 'Cache');
         $this->assertDirectoryPermissions(base_path('storage/logs'), 'Log');
+        $this->assertDirectoryPermissions(public_path(config('koel.image_storage_dir')), 'Image storage');
+    }
+
+    private function checkImageWriting(): void
+    {
+        try {
+            $this->reportSuccess('Image processing', app(ImageWriter::class)->format());
+        } catch (Throwable $e) {
+            $this->collectError($e);
+            $this->reportError('Image processing', 'No supported format');
+        }
     }
 
     private function reportError(string $message, ?string $value = 'ERROR'): void

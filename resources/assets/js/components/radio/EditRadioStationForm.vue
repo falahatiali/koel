@@ -1,127 +1,105 @@
 <template>
-  <form class="md:w-[420px] min-w-full" @submit.prevent="handleSubmit" @keydown.esc="maybeClose">
+  <form
+    name="edit-radio-station"
+    class="md:w-[420px] min-w-full"
+    @submit.prevent="handleSubmit"
+    @keydown.esc="maybeClose"
+  >
     <header>
       <h1>Edit Radio Station</h1>
     </header>
 
-    <main class="space-y-5">
+    <main class="flex flex-col gap-5">
       <FormRow>
         <template #label>Name</template>
-        <TextInput
-          v-model="data.name"
-          v-koel-focus
-          name="name"
-          placeholder="My Favorite Radio Station"
-          required
-        />
+        <TextInput v-model="data.name" v-koel-focus name="name" placeholder="My Favorite Radio Station" required />
       </FormRow>
       <FormRow>
         <template #label>URL</template>
-        <TextInput
-          v-model="data.url"
-          type="url"
-          name="url"
-          placeholder="https://radio.example.com/stream"
-          required
-        />
+        <TextInput v-model="data.url" type="url" name="url" placeholder="https://radio.example.com/stream" required />
       </FormRow>
       <FormRow>
+        <template #label>Homepage URL</template>
+        <TextInput v-model="data.homepage_url" type="url" name="homepage_url" placeholder="https://radio.example.com" />
+      </FormRow>
+      <FormRow class="description flex-1">
         <template #label>Description</template>
         <TextArea
           v-model="data.description"
           name="description"
-          class="max-h-24"
+          class="grow shrink-0 h-28"
           placeholder="A short description of the station"
         />
       </FormRow>
-      <div class="flex gap-3 items-center">
-        <span v-if="displayedLogo" class="w-24 h-24 aspect-square relative">
-          <img :src="displayedLogo" alt="Logo" class="w-24 h-24 rounded object-cover">
-          <button
-            type="button"
-            class="absolute inset-0 opacity-0 hover:opacity-100 bg-black/70 active:bg-black/85 active:text-[.9rem] transition-opacity"
-            @click.prevent="removeOrResetLogo"
-          >
-            Remove
-          </button>
-        </span>
-        <div class="flex-1">
-          <FileInput v-if="!displayedLogo" accept="image/*" name="logo" @change="onImageInputChange">
-            Pick a logo (optional)
-          </FileInput>
-        </div>
-      </div>
+      <ArtworkField v-model="data.logo">Pick or paste a logo (optional)</ArtworkField>
       <FormRow>
         <label>
           <CheckBox v-model="data.is_public" name="is_public" />
-          <span class="ml-2">Make this station public</span>
+          <span class="ml-2">Accessible to all users</span>
         </label>
       </FormRow>
     </main>
 
     <footer>
-      <Btn type="submit">Save</Btn>
-      <Btn white @click.prevent="maybeClose">Cancel</Btn>
+      <Btn :disabled="loading" type="submit">Save</Btn>
+      <Btn variant="neutral" @click.prevent="maybeClose">Cancel</Btn>
     </footer>
   </form>
 </template>
 
 <script setup lang="ts">
-import { pick } from 'lodash'
-import { computed } from 'vue'
-import { useDialogBox } from '@/composables/useDialogBox'
-import { useMessageToaster } from '@/composables/useMessageToaster'
+import { pick } from 'lodash-es'
+import { toRaw } from 'vue'
+
 import type { RadioStationData } from '@/stores/radioStationStore'
 import { radioStationStore } from '@/stores/radioStationStore'
-import { useModal } from '@/composables/useModal'
 import { useForm } from '@/composables/useForm'
-import { useImageFileInput } from '@/composables/useImageFileInput'
+import { playback } from '@/services/playbackManager'
 
 import TextInput from '@/components/ui/form/TextInput.vue'
 import Btn from '@/components/ui/form/Btn.vue'
 import FormRow from '@/components/ui/form/FormRow.vue'
 import TextArea from '@/components/ui/form/TextArea.vue'
 import CheckBox from '@/components/ui/form/CheckBox.vue'
-import FileInput from '@/components/ui/form/FileInput.vue'
+import ArtworkField from '@/components/ui/form/ArtworkField.vue'
 
+const props = defineProps<{ station: RadioStation }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
+
+const { station } = props
+
 const close = () => emit('close')
 
-const station = useModal<'EDIT_RADIO_STATION_FORM'>().getFromContext('station')
-
-const { toastSuccess } = useMessageToaster()
-const { showConfirmDialog } = useDialogBox()
-
-const { data, isPristine, handleSubmit } = useForm<RadioStationData>({
-  initialValues: {
-    ...pick(station, 'name', 'url', 'description', 'is_public'),
-    logo: null,
+const { data, loading, handleSubmit, maybeClose } = useForm<RadioStationData>({
+  initialValues: { ...pick(station, 'name', 'url', 'homepage_url', 'description', 'is_public', 'logo') },
+  toast: {
+    loading: 'Saving station…',
+    success: 'Station updated.',
   },
-  onSubmit: async data => await radioStationStore.update(station, data),
-  onSuccess: () => {
-    close()
-    toastSuccess('Station updated.')
+  onSubmit: async data => {
+    const formData = structuredClone(toRaw(data))
+
+    if (formData.logo === station.logo) {
+      delete formData.logo
+    }
+
+    const current = radioStationStore.current
+    const onAirUrl = current?.id === station.id && current.playback_state === 'Playing' ? station.url : null
+
+    const updated = await radioStationStore.update(station, formData)
+
+    if (onAirUrl && onAirUrl !== updated.url) {
+      await playback('radio').play(updated)
+    }
   },
+  onSuccess: close,
+  onClose: close,
 })
-
-const displayedLogo = computed(() => station.logo || data.logo)
-
-const { onImageInputChange } = useImageFileInput({
-  onImageDataUrl: dataUrl => (data.logo = dataUrl),
-})
-
-const removeOrResetLogo = async () => {
-  if (data.logo) {
-    data.logo = null
-  } else if (station.logo && await showConfirmDialog('Remove the logo? This cannot be undone.')) {
-    await radioStationStore.removeLogo(station)
-    station.logo = null // technically not needed but useful during testing
-  }
-}
-
-const maybeClose = async () => {
-  if (isPristine() || await showConfirmDialog('Discard all changes?')) {
-    close()
-  }
-}
 </script>
+
+<style lang="postcss" scoped>
+@reference '@css/app.pcss';
+.description :deep(label) {
+  @apply flex-1 flex flex-col;
+}
+</style>

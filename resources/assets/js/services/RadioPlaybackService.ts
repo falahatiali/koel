@@ -2,43 +2,68 @@ import { BasePlaybackService } from '@/services/BasePlaybackService'
 import { radioStationStore } from '@/stores/radioStationStore'
 import { use } from '@/utils/helpers'
 import { socketService } from '@/services/socketService'
+import { audioService } from '@/services/audioService'
+import { playbackSpeedService } from '@/services/playbackSpeedService'
 
 export class RadioPlaybackService extends BasePlaybackService {
-  public async play (station: RadioStation) {
-    use(radioStationStore.current, station => station.playback_state = 'Stopped')
+  private latestPlayRequest = 0
+
+  public async play(station: RadioStation) {
+    use(radioStationStore.current, station => (station.playback_state = 'Stopped'))
 
     station.playback_state = 'Playing'
-    this.player.media.src = radioStationStore.getSourceUrl(station)
-    await this.player.media.play()
+    const playRequest = ++this.latestPlayRequest
+    let sourceUrl: string
 
+    try {
+      sourceUrl = await radioStationStore.resolveSourceUrl(station)
+    } catch (error: unknown) {
+      station.playback_state = 'Stopped'
+      throw error
+    }
+
+    if (playRequest !== this.latestPlayRequest || station.playback_state !== 'Playing') {
+      return
+    }
+
+    this.media.src = sourceUrl
+    playbackSpeedService.applyToMedia(this.media, 1)
+
+    audioService.routeElement(this.media)
+    await this.media.play()
+
+    radioStationStore.startPolling(station)
     socketService.broadcast('SOCKET_STREAMABLE', station)
   }
 
-  public async stop () {
+  public async stop() {
     return this.pause()
   }
 
-  protected onError (): void { // eslint-disable node/handle-callback-err
+  protected onError(): void {
+    // eslint-disable node/handle-callback-err
     // @todo Handle radio playback errors?
   }
 
-  public fastSeek (): void {
+  public fastSeek(): void {
     // Not supported for radio playback
   }
 
-  public forward (): void {
+  public forward(): void {
     // Not supported for radio playback
   }
 
-  protected onEnded (): void {
+  protected onEnded(): void {
     // Not supported for radio playback
   }
 
-  protected onTimeUpdate (): void {
+  protected onTimeUpdate(): void {
     // Not supported for radio playback
   }
 
-  public async pause () {
+  public async pause() {
+    radioStationStore.stopPolling()
+
     use(radioStationStore.current, station => {
       station.playback_state = 'Paused'
 
@@ -47,22 +72,22 @@ export class RadioPlaybackService extends BasePlaybackService {
     })
 
     // For radio playback, we simply stop the player and reset the media source.
-    if (this.player) {
-      this.player.media.pause()
-      this.player.media.currentTime = 0
-      this.player.media.removeAttribute('src')
+    if (this.media) {
+      this.media.pause()
+      this.media.currentTime = 0
+      this.media.removeAttribute('src')
     }
   }
 
-  public async playNext () {
+  public async playNext() {
     // Not supported for radio playback
   }
 
-  public async playPrev () {
+  public async playPrev() {
     // Not supported for radio playback
   }
 
-  public async resume () {
+  public async resume() {
     if (!radioStationStore.current) {
       throw new Error('Logic exception: no current radio station.')
     }
@@ -70,19 +95,19 @@ export class RadioPlaybackService extends BasePlaybackService {
     return this.play(radioStationStore.current)
   }
 
-  public rewind (): void {
+  public rewind(): void {
     // Not supported for radio playback
   }
 
-  public seekTo (): void {
+  public seekTo(): void {
     // Not supported for radio playback
   }
 
-  public rotateRepeatMode (): void {
+  public rotateRepeatMode(): void {
     // Not supported for radio playback
   }
 
-  async toggle () {
+  async toggle() {
     if (radioStationStore.current?.playback_state === 'Playing') {
       await this.stop()
     } else {

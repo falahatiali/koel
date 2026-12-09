@@ -4,27 +4,33 @@ namespace Tests;
 
 use App\Models\Playlist;
 use App\Models\User;
+use App\Services\Image\ImageWriter;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\ParallelTesting;
 
 function create_user(array $attributes = []): User
 {
-    return User::factory()->create($attributes);
+    return User::factory()->createOne($attributes);
 }
 
 function create_admin(array $attributes = []): User
 {
-    return User::factory()->admin()->create($attributes);
+    return User::factory()->admin()->createOne($attributes);
 }
 
 function create_manager(array $attributes = []): User
 {
-    return User::factory()->manager()->create($attributes);
+    return User::factory()->manager()->createOne($attributes);
+}
+
+function create_guest(array $attributes = []): User
+{
+    return User::factory()->guest()->createOne($attributes);
 }
 
 function create_user_prospect(array $attributes = []): User
 {
-    return User::factory()->prospect()->create($attributes);
+    return User::factory()->prospect()->createOne($attributes);
 }
 
 function test_path(string $path = ''): string
@@ -32,20 +38,13 @@ function test_path(string $path = ''): string
     return base_path('tests' . DIRECTORY_SEPARATOR . ltrim($path, DIRECTORY_SEPARATOR));
 }
 
-function read_as_data_url(string $path): string
-{
-    return 'data:' . mime_content_type($path) . ';base64,' . base64_encode(File::get($path));
-}
-
 function create_playlist(array $attributes = [], bool $smart = false): Playlist
 {
-    return $smart
-        ? Playlist::factory()->smart()->create($attributes)
-        : Playlist::factory()->create($attributes);
+    return $smart ? Playlist::factory()->smart()->createOne($attributes) : Playlist::factory()->createOne($attributes);
 }
 
 /**
- * @return Collection<Playlist>|array<array-key, Playlist>
+ * @return Collection<int, Playlist>
  */
 function create_playlists(int $count, array $attributes = [], ?User $owner = null): Collection
 {
@@ -66,5 +65,29 @@ function create_playlists(int $count, array $attributes = [], ?User $owner = nul
  */
 function minimal_base64_encoded_image(): string
 {
-    return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAAABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5CYII'; // @phpcs:ignore
+    return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAAABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5CYII';
+}
+
+/**
+ * The name a stored image gets, whose extension depends on the formats the image driver supports.
+ */
+function stored_image_name(string $ulid): string
+{
+    return sprintf('%s.%s', $ulid, app(ImageWriter::class)->format());
+}
+
+/**
+ * Each parallel worker gets its own sandbox, so that tearing one down doesn't
+ * delete files another worker is still using.
+ */
+function sandbox_dir(): string
+{
+    $token = ParallelTesting::token();
+
+    return $token ? "sandbox-$token" : 'sandbox';
+}
+
+function sandbox_path(string $subPath = ''): string
+{
+    return public_path(sandbox_dir() . "/$subPath");
 }

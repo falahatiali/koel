@@ -1,5 +1,5 @@
 import { screen, waitFor } from '@testing-library/vue'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
 import { podcastStore } from '@/stores/podcastStore'
 import Component from './PodcastListScreen.vue'
@@ -24,7 +24,7 @@ describe('podcastListScreen.vue', () => {
 
   it('renders', async () => {
     const fetchMock = h.mock(podcastStore, 'fetchAll')
-    podcastStore.state.podcasts = h.factory('podcast', 9)
+    podcastStore.state.podcasts = h.factory('podcast').make(9)
 
     await renderComponent()
 
@@ -42,8 +42,8 @@ describe('podcastListScreen.vue', () => {
 
   it('shows all or only favorites upon toggling the button', async () => {
     podcastStore.state.podcasts = [
-      ...h.factory('podcast', 3, { favorite: true }),
-      ...h.factory('podcast', 6, { favorite: false }),
+      ...h.factory('podcast').make({ favorite: true }, 3),
+      ...h.factory('podcast').make({ favorite: false }, 6),
     ]
 
     h.mock(podcastStore, 'fetchAll')
@@ -51,10 +51,33 @@ describe('podcastListScreen.vue', () => {
     await renderComponent()
     expect(screen.getAllByTestId('podcast-item')).toHaveLength(9)
 
-    await h.user.click(screen.getByRole('button', { name: 'Show favorites only' }))
+    await h.user.click(screen.getByRole('button', { name: 'Favorites only' }))
     await waitFor(() => expect(screen.getAllByTestId('podcast-item')).toHaveLength(3))
 
-    await h.user.click(screen.getByRole('button', { name: 'Show all' }))
+    await h.user.click(screen.getByRole('button', { name: 'Favorites only' }))
     await waitFor(() => expect(screen.getAllByTestId('podcast-item')).toHaveLength(9))
+  })
+
+  it('shows contextual empty state when no favorite podcasts', async () => {
+    podcastStore.state.podcasts = h.factory('podcast').make({ favorite: false }, 3)
+    h.mock(podcastStore, 'fetchAll')
+
+    await renderComponent()
+
+    await h.user.click(screen.getByRole('button', { name: 'Favorites only' }))
+
+    await waitFor(() => {
+      const emptyState = screen.getByTestId('screen-empty-state')
+      expect(emptyState.textContent).toContain('No favorite podcasts')
+    })
+  })
+
+  it('does not let guests add podcasts', async () => {
+    h.actingAsUser(h.factory('user').make({ role: 'guest' }) as CurrentUser)
+    h.mock(podcastStore, 'fetchAll')
+    podcastStore.state.podcasts = []
+    await renderComponent()
+
+    expect(screen.queryByRole('button', { name: 'Add a podcast' })).toBeNull()
   })
 })

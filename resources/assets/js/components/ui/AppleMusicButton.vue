@@ -1,12 +1,12 @@
 <template>
   <a
+    v-koel-tooltip
     :href="url"
-    class="rounded px-2 py-0 bg-white/10 h-6 flex items-center hover:itunes-gradient focus:itunes-gradient"
+    class="rounded-sm px-2 py-0 h-6 flex items-center itunes-gradient focus:itunes-gradient"
     target="_blank"
-    title="Preview and buy this song on Apple Music"
   >
     <svg
-      class="fill-k-text-primary"
+      class="fill-white"
       height="10"
       role="presentation"
       viewBox="0 0 83 20"
@@ -20,6 +20,7 @@
         stroke-width="1"
       />
     </svg>
+    <span class="sr-only">Preview and buy this song on Apple Music</span>
   </a>
 </template>
 
@@ -31,12 +32,8 @@ const { url } = toRefs(props)
 </script>
 
 <style lang="postcss" scoped>
-@tailwind utilities;
-
-@layer utilities {
-  .itunes-gradient {
-    background: linear-gradient(27deg, #fe5c52 0%, #c74bd5 50%, #2daaff 100%);
-  }
+.itunes-gradient {
+  background: linear-gradient(27deg, #fe5c52 0%, #c74bd5 50%, #2daaff 100%);
 }
 
 a {

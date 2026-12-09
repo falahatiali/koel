@@ -1,33 +1,36 @@
 import { screen } from '@testing-library/vue'
-import { merge, take } from 'lodash'
+import { merge } from 'lodash-es'
 import { ref } from 'vue'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
-import { FilteredPlayablesKey, PlayablesKey, SelectedPlayablesKey } from '@/symbols'
+import { FilteredPlayablesKey, PlayablesKey, SelectedPlayablesKey } from '@/config/symbols'
 import Component from './PlayableListControls.vue'
 
 describe('playableListControls.vue', () => {
   const h = createHarness()
 
   const renderComponent = (selectedCount = 1, configOverrides: Partial<PlayableListControlsConfig> = {}) => {
-    const songs = h.factory('song', 5)
-    const config: PlayableListControlsConfig = merge({
-      addTo: {
-        queue: true,
-        favorites: true,
+    const songs = h.factory('song').make(5)
+    const config: PlayableListControlsConfig = merge(
+      {
+        addTo: {
+          queue: true,
+          favorites: true,
+        },
+        clearQueue: true,
+        deletePlaylist: true,
+        refresh: true,
+        filter: true,
       },
-      clearQueue: true,
-      deletePlaylist: true,
-      refresh: true,
-      filter: true,
-    }, configOverrides)
+      configOverrides,
+    )
 
     return h.render(Component, {
       global: {
         provide: {
           [<symbol>PlayablesKey]: [ref(songs)],
           [<symbol>FilteredPlayablesKey]: [ref(songs)],
-          [<symbol>SelectedPlayablesKey]: [ref(take(songs, selectedCount))],
+          [<symbol>SelectedPlayablesKey]: [ref(songs.slice(0, selectedCount))],
         },
       },
       props: {
@@ -39,7 +42,7 @@ describe('playableListControls.vue', () => {
   it.each([[0], [1]])('shuffles all if %s songs are selected', async (selectedCount: number) => {
     const { emitted } = renderComponent(selectedCount)
 
-    await h.user.click(screen.getByTitle('Shuffle all. Press Alt/⌥ to change mode.'))
+    await h.user.click(screen.getByRole('button', { name: 'Shuffle All' }))
 
     expect(emitted()['play-all'][0]).toEqual([true])
   })
@@ -48,7 +51,7 @@ describe('playableListControls.vue', () => {
     const { emitted } = renderComponent(selectedCount)
 
     await h.user.keyboard('{Alt>}')
-    await h.user.click(screen.getByTitle('Play all. Press Alt/⌥ to change mode.'))
+    await h.user.click(screen.getByRole('button', { name: 'Play All' }))
     await h.user.keyboard('{/Alt}')
 
     expect(emitted()['play-all'][0]).toEqual([false])
@@ -57,7 +60,7 @@ describe('playableListControls.vue', () => {
   it('shuffles selected if more than one song are selected', async () => {
     const { emitted } = renderComponent(2)
 
-    await h.user.click(screen.getByTitle('Shuffle selected. Press Alt/⌥ to change mode.'))
+    await h.user.click(screen.getByRole('button', { name: 'Shuffle Selected' }))
 
     expect(emitted()['play-selected'][0]).toEqual([true])
   })
@@ -66,7 +69,7 @@ describe('playableListControls.vue', () => {
     const { emitted } = renderComponent(2)
 
     await h.user.keyboard('{Alt>}')
-    await h.user.click(screen.getByTitle('Play selected. Press Alt/⌥ to change mode.'))
+    await h.user.click(screen.getByRole('button', { name: 'Play Selected' }))
     await h.user.keyboard('{/Alt}')
 
     expect(emitted()['play-selected'][0]).toEqual([false])
@@ -75,7 +78,7 @@ describe('playableListControls.vue', () => {
   it('clears queue', async () => {
     const { emitted } = renderComponent(0)
 
-    await h.user.click(screen.getByTitle('Clear current queue'))
+    await h.user.click(screen.getByRole('button', { name: 'Clear queue' }))
 
     expect(emitted()['clear-queue']).toBeTruthy()
   })

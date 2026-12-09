@@ -1,8 +1,11 @@
 import type { Ref } from 'vue'
 import { ref, watch } from 'vue'
 import type { RouteName } from '@/config/routes'
-import { routes } from '@/config/routes'
+import { routes as builtInRoutes } from '@/config/routes'
+import { Filter } from '@/config/hooks'
+import { applyFilters } from '@/hooks'
 import { forceReloadWindow } from '@/utils/helpers'
+import { basePath, toClientPath, usesCleanUrls } from '@/utils/clientUrl'
 
 type RouteParams = Record<string, string>
 type ResolvedHook = (params: RouteParams) => Promise<boolean | void> | boolean | void
@@ -13,6 +16,7 @@ export interface Route {
   name?: string
   path: string
   screen: ScreenName
+  title?: string
   constraints?: Record<string, string>
   params?: RouteParams
   meta?: {
@@ -23,6 +27,13 @@ export interface Route {
     redirect?: RedirectHook
   } & Record<string, any>
 }
+
+let cachedRoutes: Route[] | null = null
+
+const routes = () => (cachedRoutes ??= applyFilters<Route[]>(Filter.ROUTES, [...builtInRoutes]))
+
+const currentClientPath = () =>
+  usesCleanUrls() ? toClientPath(`${location.pathname}${location.search}`) : location.hash
 
 interface CompiledRoute {
   regex: RegExp
@@ -35,7 +46,7 @@ interface MatchedRoute {
   params: RouteParams
 }
 
-type RouteChangedHandler = (newRoute: Route, oldRoute: Route | undefined) => any
+export type RouteChangedHandler = (newRoute: Route, oldRoute: Route | undefined) => any
 
 export default class Router {
   public $currentRoute: Ref<Route>
@@ -45,15 +56,13 @@ export default class Router {
   private readonly notFoundRoute: Route
   private routeChangedHandlers: RouteChangedHandler[] = []
 
-  compileRoute (route: Route): CompiledRoute {
+  compileRoute(route: Route): CompiledRoute {
     const paramNames: string[] = []
 
     const regexPath = route.path.replace(/\/:(\w+)\??/g, (match, key) => {
       const constraint = route.constraints?.[key] ?? '[^/]+'
       paramNames.push(key)
-      return match.endsWith('?')
-        ? `(?:/(?<${key}>${constraint}))?`
-        : `/(?<${key}>${constraint})`
+      return match.endsWith('?') ? `(?:/(?<${key}>${constraint}))?` : `/(?<${key}>${constraint})`
     })
 
     return {
@@ -63,12 +72,14 @@ export default class Router {
     }
   }
 
-  constructor () {
-    this.homeRoute = routes.find(({ screen }) => screen === 'Home')!
-    this.notFoundRoute = routes.find(({ screen }) => screen === '404')!
+  constructor() {
+    const allRoutes = routes()
+
+    this.homeRoute = allRoutes.find(({ screen }) => screen === 'Home')!
+    this.notFoundRoute = allRoutes.find(({ screen }) => screen === '404')!
     this.$currentRoute = ref(this.homeRoute)
 
-    this.compiledRoutes = routes.map(this.compileRoute)
+    this.compiledRoutes = allRoutes.map(this.compileRoute)
 
     watch(
       this.$currentRoute,
@@ -80,11 +91,80 @@ export default class Router {
     )
 
     addEventListener('popstate', () => this.resolve(), true)
+
+    if (usesCleanUrls()) {
+      this.rewriteHashUrl()
+      addEventListener('click', this.interceptLinkClick)
+    }
   }
 
-  public static go (path: string | number, reload = false) {
+  private rewriteHashUrl() {
+    if (location.hash.startsWith('#/')) {
+      history.replaceState(null, '', `${basePath()}${location.hash.substring(2)}`)
+    }
+  }
+
+  private interceptLinkClick = (event: MouseEvent) => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return
+    }
+
+    const link = (event.target as Element | null)?.closest('a')
+
+    if (!link || (link.target && link.target !== '_self') || link.hasAttribute('download')) {
+      return
+    }
+
+    const url = new URL(link.href, location.href)
+
+    if (url.origin !== location.origin || !url.pathname.startsWith(basePath())) {
+      return
+    }
+
+    const path = toClientPath(`${url.pathname}${url.search}`)
+
+    if (!this.tryMatchRoute(path)) {
+      return
+    }
+
+    event.preventDefault()
+    Router.go(path)
+  }
+
+  public static go(path: string | number, reload = false) {
     if (typeof path === 'number') {
       history.go(path)
+      return
+    }
+
+    Router.navigate(path, 'push')
+
+    reload && forceReloadWindow()
+  }
+
+  public static replace(path: string) {
+    Router.navigate(path, 'replace')
+  }
+
+  private static navigate(path: string, mode: 'push' | 'replace') {
+    if (usesCleanUrls()) {
+      const url = `${basePath()}${toClientPath(path).substring(1)}`
+
+      if (mode === 'push') {
+        history.pushState(null, '', url)
+      } else {
+        history.replaceState(null, '', url)
+      }
+
+      dispatchEvent(new PopStateEvent('popstate'))
+
       return
     }
 
@@ -96,21 +176,26 @@ export default class Router {
       path = `/#${path}`
     }
 
-    path = path.substring(1, path.length)
-    location.assign(`${location.origin}${location.pathname}${path}`)
+    const url = `${location.origin}${location.pathname}${path.substring(1)}`
 
-    reload && forceReloadWindow()
+    if (mode === 'push') {
+      location.assign(url)
+    } else {
+      location.replace(url)
+    }
   }
 
-  public resolve (hash?: string) {
-    hash = hash ?? location.hash
+  public resolve(path?: string) {
+    path = path ?? currentClientPath()
 
-    if (['', '#/', '#!/'].includes(hash)) {
-      Router.go(this.homeRoute.path)
+    const [pathWithoutQuery, query] = path.split('?')
+
+    if (['', '/', '#', '#/', '#!/'].includes(pathWithoutQuery)) {
+      Router.replace(query ? `${this.homeRoute.path}?${query}` : this.homeRoute.path)
       return null
     }
 
-    const matchedRoute = this.tryMatchRoute(hash)
+    const matchedRoute = this.tryMatchRoute(path)
     const [route, params] = matchedRoute ? [matchedRoute.originalRoute, matchedRoute.params] : [null, null]
 
     if (!route) {
@@ -118,7 +203,7 @@ export default class Router {
       return null
     }
 
-    route.meta?.onResolve?.(params)
+    route.meta?.onResolved?.(params)
 
     if (route.meta?.redirect) {
       const to = route.meta.redirect(params)
@@ -131,15 +216,22 @@ export default class Router {
   }
 
   public triggerNotFound = () => this.activateRoute(this.notFoundRoute)
-  public onRouteChanged = (handler: RouteChangedHandler) => this.routeChangedHandlers.push(handler)
 
-  public activateRoute (route: Route, params: RouteParams = {}) {
+  public onRouteChanged = (handler: RouteChangedHandler) => {
+    this.routeChangedHandlers.push(handler)
+
+    return () => {
+      this.routeChangedHandlers = this.routeChangedHandlers.filter(registered => registered !== handler)
+    }
+  }
+
+  public activateRoute(route: Route, params: RouteParams = {}) {
     this.$currentRoute.value = route
     this.$currentRoute.value.params = params
   }
 
-  private tryMatchRoute (hash: string): MatchedRoute | null {
-    const [path, queryString] = hash.replace(/^#?/, '').split('?')
+  private tryMatchRoute(screenPath: string): MatchedRoute | null {
+    const [path, queryString] = screenPath.replace(/^#?/, '').split('?')
 
     for (const route of this.compiledRoutes) {
       const match = path.match(route.regex)
@@ -164,8 +256,8 @@ export default class Router {
     return null
   }
 
-  public static url (name: RouteName, params: object = {}) {
-    const route = routes.find(route => route.name === name)
+  public static url(name: RouteName, params: object = {}) {
+    const route = routes().find(route => route.name === name)
 
     if (!route) {
       throw new Error(`Route "${name}" not found`)
@@ -193,6 +285,10 @@ export default class Router {
 
     if (!path.startsWith('/')) {
       path = `/${path}`
+    }
+
+    if (usesCleanUrls()) {
+      return `${basePath()}${path.substring(1)}`
     }
 
     if (!path.startsWith('/#')) {

@@ -12,9 +12,10 @@
 </template>
 
 <script lang="ts" setup>
-import { onMounted, ref, toRefs } from 'vue'
+import { computed, toRefs } from 'vue'
+import { defineAsyncComponent } from '@/utils/helpers'
 import { useContextMenu } from '@/composables/useContextMenu'
-import { eventBus } from '@/utils/eventBus'
+import { useModal } from '@/composables/useModal'
 import { radioStationStore } from '@/stores/radioStationStore'
 import { playback } from '@/services/playbackManager'
 import { usePolicies } from '@/composables/usePolicies'
@@ -24,37 +25,38 @@ import { useMessageToaster } from '@/composables/useMessageToaster'
 const props = defineProps<{ station: RadioStation }>()
 const { station } = toRefs(props)
 
+const EditRadioStationForm = defineAsyncComponent(() => import('@/components/radio/EditRadioStationForm.vue'))
+
 const { MenuItem, Separator, trigger } = useContextMenu()
+const { openModal } = useModal()
 const { toastSuccess } = useMessageToaster()
 const { showConfirmDialog } = useDialogBox()
 const { currentUserCan } = usePolicies()
 
-const allowEdit = ref(false)
-const allowDelete = ref(false)
+const allowEdit = computed(() => currentUserCan.editRadioStation(station.value))
+const allowDelete = computed(() => currentUserCan.deleteRadioStation(station.value))
 
-const togglePlayback = () => trigger(async () => {
-  const playbackService = playback('radio')
+const togglePlayback = () =>
+  trigger(async () => {
+    const playbackService = playback('radio')
 
-  if (station.value.playback_state === 'Playing') {
-    await playbackService.stop()
-  } else {
-    await playbackService.play(station.value)
-  }
-})
+    if (station.value.playback_state === 'Playing') {
+      await playbackService.stop()
+    } else {
+      await playbackService.play(station.value)
+    }
+  })
 
 const toggleFavorite = () => trigger(() => radioStationStore.toggleFavorite(station.value))
 
-const requestEditForm = () => trigger(() => eventBus.emit('MODAL_SHOW_EDIT_RADIO_STATION_FORM', station.value))
+const requestEditForm = () =>
+  trigger(() => openModal<'EDIT_RADIO_STATION_FORM'>(EditRadioStationForm, { station: station.value }))
 
-const maybeDelete = () => trigger(async () => {
-  if (await showConfirmDialog('Delete the radio station? This action is NOT reversible!')) {
-    await radioStationStore.delete(station.value)
-    toastSuccess(`Radio station deleted.`)
-  }
-})
-
-onMounted(async () => {
-  allowEdit.value = await currentUserCan.editRadioStation(station.value)
-  allowDelete.value = await currentUserCan.deleteRadioStation(station.value)
-})
+const maybeDelete = () =>
+  trigger(async () => {
+    if (await showConfirmDialog('Delete the radio station? This action is NOT reversible!')) {
+      await radioStationStore.delete(station.value)
+      toastSuccess(`Radio station deleted.`)
+    }
+  })
 </script>

@@ -10,6 +10,7 @@ use App\Http\Resources\UserResource;
 use App\Models\User;
 use App\Repositories\UserRepository;
 use App\Services\UserService;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Response;
 
 class UserController extends Controller
@@ -17,14 +18,14 @@ class UserController extends Controller
     public function __construct(
         private readonly UserRepository $userRepository,
         private readonly UserService $userService,
-    ) {
-    }
+    ) {}
 
-    public function index()
+    /** @param User $user */
+    public function index(Authenticatable $user)
     {
         $this->authorize('manage', User::class);
 
-        return UserResource::collection($this->userRepository->getAll());
+        return UserResource::collection($this->userRepository->getAllInOrganization($user->organization));
     }
 
     public function store(UserStoreRequest $request)
@@ -48,7 +49,7 @@ class UserController extends Controller
     public function destroy(User $user)
     {
         $this->authorize('destroy', $user);
-        $this->userService->deleteUser($user);
+        $this->userService->scheduleUserDeletion($user);
 
         return response()->noContent();
     }

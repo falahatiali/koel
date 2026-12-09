@@ -3,6 +3,7 @@
 namespace Tests\Feature\KoelPlus;
 
 use App\Models\Song;
+use App\Models\SongAnalysis;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\PlusTestCase;
 
@@ -14,21 +15,15 @@ class SongTest extends PlusTestCase
     public function showSongPolicy(): void
     {
         $user = create_user();
-
-        /** @var Song $publicSong */
-        $publicSong = Song::factory()->public()->create();
+        $publicSong = Song::factory()->public()->createOne();
 
         // We can access public songs.
         $this->getAs("api/songs/{$publicSong->id}", $user)->assertSuccessful();
-
-        /** @var Song $ownPrivateSong */
-        $ownPrivateSong = Song::factory()->for($user, 'owner')->private()->create();
+        $ownPrivateSong = Song::factory()->for($user, 'owner')->private()->createOne();
 
         // We can access our own private songs.
         $this->getAs("api/songs/{$ownPrivateSong->id}", $user)->assertSuccessful();
-
-        /** @var Song $externalUnownedSong */
-        $externalUnownedSong = Song::factory()->private()->create();
+        $externalUnownedSong = Song::factory()->private()->createOne();
 
         // But we can't access private songs that are not ours.
         $this->getAs("api/songs/{$externalUnownedSong->id}", $user)->assertForbidden();
@@ -40,35 +35,66 @@ class SongTest extends PlusTestCase
         $currentUser = create_user();
         $anotherUser = create_user();
 
-        $externalUnownedSongs = Song::factory(2)->for($anotherUser, 'owner')->private()->create();
+        $externalUnownedSongs = Song::factory()->for($anotherUser, 'owner')->private()->createMany(2);
 
         // We can't edit songs that are not ours.
-        $this->putAs('api/songs', [
-            'songs' => $externalUnownedSongs->modelKeys(),
-            'data' => [
-                'title' => 'New Title',
+        $this->putAs(
+            'api/songs',
+            [
+                'songs' => $externalUnownedSongs->modelKeys(),
+                'data' => [
+                    'title' => 'New Title',
+                ],
             ],
-        ], $currentUser)->assertForbidden();
+            $currentUser,
+        )->assertForbidden();
 
         // Even if some of the songs are owned by us, we still can't edit them.
-        $mixedSongs = $externalUnownedSongs->merge(Song::factory(2)->for($currentUser, 'owner')->create());
+        $mixedSongs = $externalUnownedSongs->merge(Song::factory()->for($currentUser, 'owner')->createMany(2));
 
-        $this->putAs('api/songs', [
-            'songs' => $mixedSongs->modelKeys(),
-            'data' => [
-                'title' => 'New Title',
+        $this->putAs(
+            'api/songs',
+            [
+                'songs' => $mixedSongs->modelKeys(),
+                'data' => [
+                    'title' => 'New Title',
+                ],
             ],
-        ], $currentUser)->assertForbidden();
+            $currentUser,
+        )->assertForbidden();
 
         // But we can edit our own songs.
-        $ownSongs = Song::factory(2)->for($currentUser, 'owner')->create();
+        $ownSongs = Song::factory()->for($currentUser, 'owner')->createMany(2);
 
-        $this->putAs('api/songs', [
-            'songs' => $ownSongs->modelKeys(),
-            'data' => [
-                'title' => 'New Title',
+        $this->putAs(
+            'api/songs',
+            [
+                'songs' => $ownSongs->modelKeys(),
+                'data' => [
+                    'title' => 'New Title',
+                ],
             ],
-        ], $currentUser)->assertSuccessful();
+            $currentUser,
+        )->assertSuccessful();
+    }
+
+    #[Test]
+    public function cannotEditPublicSongsOwnedByOthers(): void
+    {
+        $publicSong = Song::factory()->for(create_user(), 'owner')->public()->createOne(['title' => 'Original']);
+
+        $this->putAs(
+            'api/songs',
+            [
+                'songs' => [$publicSong->id],
+                'data' => [
+                    'title' => 'New Title',
+                ],
+            ],
+            create_user(),
+        )->assertForbidden();
+
+        self::assertSame('Original', $publicSong->refresh()->title);
     }
 
     #[Test]
@@ -77,68 +103,32 @@ class SongTest extends PlusTestCase
         $currentUser = create_user();
         $anotherUser = create_user();
 
-        $externalUnownedSongs = Song::factory(2)->for($anotherUser, 'owner')->private()->create();
+        $externalUnownedSongs = Song::factory()->for($anotherUser, 'owner')->private()->createMany(2);
 
         // We can't delete songs that are not ours.
-        $this->deleteAs('api/songs', ['songs' => $externalUnownedSongs->modelKeys()], $currentUser)
-            ->assertForbidden();
+        $this->deleteAs('api/songs', ['songs' => $externalUnownedSongs->modelKeys()], $currentUser)->assertForbidden();
 
         // Even if some of the songs are owned by us, we still can't delete them.
-        $mixedSongs = $externalUnownedSongs->merge(Song::factory(2)->for($currentUser, 'owner')->create());
+        $mixedSongs = $externalUnownedSongs->merge(Song::factory()->for($currentUser, 'owner')->createMany(2));
 
-        $this->deleteAs('api/songs', ['songs' => $mixedSongs->modelKeys()], $currentUser)
-            ->assertForbidden();
+        $this->deleteAs('api/songs', ['songs' => $mixedSongs->modelKeys()], $currentUser)->assertForbidden();
 
         // But we can delete our own songs.
-        $ownSongs = Song::factory(2)->for($currentUser, 'owner')->create();
+        $ownSongs = Song::factory()->for($currentUser, 'owner')->createMany(2);
 
-        $this->deleteAs('api/songs', ['songs' => $ownSongs->modelKeys()], $currentUser)
-            ->assertSuccessful();
+        $this->deleteAs('api/songs', ['songs' => $ownSongs->modelKeys()], $currentUser)->assertSuccessful();
     }
 
     #[Test]
-    public function markSongsAsPublic(): void
+    public function exposeLoudness(): void
     {
         $user = create_user();
+        $song = Song::factory()->for($user, 'owner')->createOne();
+        SongAnalysis::factory()->for($song)->createOne(['loudness' => -10.2, 'true_peak' => 1.5]);
 
-        $songs = Song::factory(2)->for($user, 'owner')->private()->create();
-
-        $this->putAs('api/songs/publicize', ['songs' => $songs->modelKeys()], $user)
-            ->assertSuccessful();
-
-        $songs->each(static function (Song $song): void {
-            $song->refresh();
-            self::assertTrue($song->is_public);
-        });
-    }
-
-    #[Test]
-    public function markSongsAsPrivate(): void
-    {
-        $user = create_user();
-
-        $songs = Song::factory(2)->for($user, 'owner')->public()->create();
-
-        $this->putAs('api/songs/privatize', ['songs' => $songs->modelKeys()], $user)
-            ->assertSuccessful();
-
-        $songs->each(static function (Song $song): void {
-            $song->refresh();
-            self::assertFalse($song->is_public);
-        });
-    }
-
-    #[Test]
-    public function publicizingOrPrivatizingSongsRequiresOwnership(): void
-    {
-        $songs = Song::factory(2)->public()->create();
-
-        $this->putAs('api/songs/privatize', ['songs' => $songs->modelKeys()])
-            ->assertForbidden();
-
-        $otherSongs = Song::factory(2)->private()->create();
-
-        $this->putAs('api/songs/publicize', ['songs' => $otherSongs->modelKeys()])
-            ->assertForbidden();
+        $this
+            ->getAs("api/songs/{$song->id}", $user)
+            ->assertJsonPath('loudness', -10.2)
+            ->assertJsonPath('true_peak', 1.5);
     }
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
 import { embedService } from '@/stores/embedService'
 import { themeStore } from '@/stores/themeStore'
@@ -10,9 +10,9 @@ describe('embedWidget.vue', async () => {
 
   const renderComponent = async (embed?: WidgetReadyEmbed, options?: EmbedOptions, getWidgetPayloadMock?: any) => {
     embed = embed ?? {
-      ...h.factory('embed'),
-      embeddable: h.factory('playlist'),
-      playables: h.factory('song', 5),
+      ...h.factory('embed').make(),
+      embeddable: h.factory('playlist').make(),
+      playables: h.factory('song').make(5),
     }
 
     options = options ?? {
@@ -21,10 +21,12 @@ describe('embedWidget.vue', async () => {
       preview: false,
     }
 
-    getWidgetPayloadMock = getWidgetPayloadMock ?? h.mock(embedService, 'getWidgetPayload').mockResolvedValueOnce({
-      embed,
-      options,
-    })
+    getWidgetPayloadMock =
+      getWidgetPayloadMock ??
+      h.mock(embedService, 'getWidgetPayload').mockResolvedValueOnce({
+        embed,
+        options,
+      })
 
     const initThemeMock = h.mock(themeStore, 'init')
 

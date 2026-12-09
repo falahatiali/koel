@@ -2,30 +2,45 @@
 
 namespace App\Observers;
 
+use App\Facades\Dispatcher;
+use App\Jobs\GenerateAlbumSmallCoverJob;
+use App\Jobs\GenerateAlbumThumbnailJob;
 use App\Models\Album;
-use Illuminate\Support\Facades\File;
+use App\Services\Image\ImageStorage;
+use App\Services\Image\ModelImageObserver;
 
 class AlbumObserver
 {
-    public function updating(Album $album): void
+    private ModelImageObserver $coverObserver;
+    private ModelImageObserver $smallCoverObserver;
+
+    public function __construct(
+        private readonly ImageStorage $imageStorage,
+    ) {
+        $this->coverObserver = ModelImageObserver::make(fieldName: 'cover', hasThumbnail: true);
+        $this->smallCoverObserver = ModelImageObserver::make(fieldName: 'small_cover');
+    }
+
+    public function saved(Album $album): void
     {
-        if (!$album->isDirty('cover')) {
-            return;
+        if ($album->cover && !$this->imageStorage->exists($album->thumbnail)) {
+            Dispatcher::dispatch(new GenerateAlbumThumbnailJob($album));
         }
 
-        $oldCover = $album->getRawOriginal('cover');
+        if ($album->cover && !$album->small_cover) {
+            Dispatcher::dispatch(new GenerateAlbumSmallCoverJob($album));
+        }
+    }
 
-        // If the cover is being updated, delete the old cover and thumbnail files
-        rescue_if(
-            $oldCover,
-            static function () use ($oldCover): void {
-                $oldCoverPath = image_storage_path($oldCover);
-                $parts = pathinfo($oldCoverPath);
+    public function updating(Album $album): void
+    {
+        $this->coverObserver->onModelUpdating($album);
 
-                $oldThumbnail = sprintf('%s_thumb.%s', $parts['filename'], $parts['extension']);
-                File::delete([$oldCoverPath, image_storage_path($oldThumbnail)]);
-            },
-        );
+        if ($album->isDirty('cover')) {
+            $album->small_cover = null;
+        }
+
+        $this->smallCoverObserver->onModelUpdating($album);
     }
 
     public function updated(Album $album): void
@@ -40,9 +55,7 @@ class AlbumObserver
 
     public function deleted(Album $album): void
     {
-        rescue_if(
-            $album->has_cover,
-            static fn () => File::delete([$album->cover_path, $album->thumbnail_path]),
-        );
+        $this->coverObserver->onModelDeleted($album);
+        $this->smallCoverObserver->onModelDeleted($album);
     }
 }

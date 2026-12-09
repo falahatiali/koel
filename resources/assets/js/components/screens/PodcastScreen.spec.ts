@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/vue'
-import type { Mock } from 'vitest'
-import { describe, expect, it, vi } from 'vitest'
+import type { Mock } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
 import { podcastStore } from '@/stores/podcastStore'
 import { playableStore as episodeStore } from '@/stores/playableStore'
@@ -13,16 +13,20 @@ import { assertOpenContextMenu } from '@/__tests__/assertions'
 import PodcastContextMenu from '@/components/podcast/PodcastContextMenu.vue'
 import Component from './PodcastScreen.vue'
 
+vi.mock('@/composables/useContextMenu')
+
 describe('podcastScreen.vue', () => {
   const h = createHarness()
 
   const renderComponent = async (podcast?: Podcast, episodes?: Episode[]) => {
-    podcast = podcast || h.factory('podcast', {
-      title: 'A Brief History of Time',
-      favorite: false,
-    })
+    podcast =
+      podcast ||
+      h.factory('podcast').make({
+        title: 'A Brief History of Time',
+        favorite: false,
+      })
 
-    episodes = episodes || h.factory('episode', 9, { podcast_id: podcast.id })
+    episodes = episodes || h.factory('episode').make({ podcast_id: podcast.id }, 9)
 
     const resolvePodcastMock = h.mock(podcastStore, 'resolve').mockResolvedValue(podcast)
     const fetchEpisodesMock = h.mock(episodeStore, 'fetchEpisodesInPodcast').mockResolvedValue(episodes)
@@ -54,6 +58,15 @@ describe('podcastScreen.vue', () => {
     }
   }
 
+  it('shows episode skeletons while the podcast loads', async () => {
+    h.mock(podcastStore, 'resolve').mockReturnValue(new Promise(() => {}))
+    h.mock(episodeStore, 'fetchEpisodesInPodcast').mockReturnValue(new Promise(() => {}))
+    h.visit(`podcasts/${h.factory('podcast').make().id}`)
+    h.render(Component)
+
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(5))
+  })
+
   it('renders', async () => {
     await renderComponent()
 
@@ -61,6 +74,26 @@ describe('podcastScreen.vue', () => {
       screen.getByTestId('virtual-scroller')
       screen.getByText('A Brief History of Time')
     })
+  })
+
+  it('goes back to the list if the podcast is unsubscribed', async () => {
+    const goMock = h.mock(Router, 'go')
+    const { podcast } = await renderComponent()
+
+    eventBus.emit('PODCAST_UNSUBSCRIBED', podcast)
+
+    expect(goMock).toHaveBeenCalledWith('/#/podcasts')
+  })
+
+  it('stops watching for unsubscription once closed', async () => {
+    const goMock = h.mock(Router, 'go')
+    const { podcast, rendered } = await renderComponent()
+
+    rendered.unmount()
+
+    eventBus.emit('PODCAST_UNSUBSCRIBED', podcast)
+
+    expect(goMock).not.toHaveBeenCalled()
   })
 
   it('starts playing the podcast', async () => {
@@ -80,8 +113,9 @@ describe('podcastScreen.vue', () => {
     const playMock = h.mock(playbackService, 'resume')
 
     const { episodes } = await renderComponent()
-    queueStore.state.playables = episodes
-    queueStore.state.playables[0].playback_state = 'Paused'
+    const synced = episodeStore.syncWithVault(episodes)
+    queueStore.state.playables = synced
+    synced[0].playback_state = 'Paused'
 
     await h.tick()
     await h.user.click(screen.getByRole('button', { name: 'Start Listening' }))
@@ -94,8 +128,8 @@ describe('podcastScreen.vue', () => {
 
     const playMock = h.mock(playbackService, 'play')
 
-    const podcast = h.factory('podcast')
-    const episodes = h.factory('episode', 2, { podcast_id: podcast.id })
+    const podcast = h.factory('podcast').make()
+    const episodes = h.factory('episode').make({ podcast_id: podcast.id }, 2)
     podcast.state.current_episode = episodes[0].id
     podcast.state.progresses = {
       [episodes[0].id]: 123,
@@ -118,23 +152,20 @@ describe('podcastScreen.vue', () => {
   })
 
   it('has a Favorite button if podcast is favorite', async () => {
-    const { podcast } = await renderComponent(h.factory('podcast', { favorite: true }))
+    const { podcast } = await renderComponent(h.factory('podcast').make({ favorite: true }))
     const toggleFavoriteMock = h.mock(podcastStore, 'toggleFavorite')
 
-    await waitFor(async () =>
-      await h.user.click(screen.getByRole('button', { name: 'Undo Favorite' })),
-    )
+    await waitFor(async () => await h.user.click(screen.getByRole('button', { name: 'Undo Favorite' })))
 
     expect(toggleFavoriteMock).toHaveBeenCalledWith(podcast)
   })
 
   it('does not have a Favorite button if podcast is not favorite', async () => {
-    await renderComponent(h.factory('podcast', { favorite: false }))
+    await renderComponent(h.factory('podcast').make({ favorite: false }))
     expect(screen.queryByRole('button', { name: 'Favorite' })).toBeNull()
   })
 
   it('requests Actions menu', async () => {
-    vi.mock('@/composables/useContextMenu')
     const { openContextMenu } = useContextMenu()
     const { podcast } = await renderComponent()
 

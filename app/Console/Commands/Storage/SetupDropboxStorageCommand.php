@@ -2,47 +2,46 @@
 
 namespace App\Console\Commands\Storage;
 
-use App\Facades\License;
 use App\Services\SongStorages\DropboxStorage;
-use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
-use Jackiedo\DotenvEditor\DotenvEditor;
 use Throwable;
 
-class SetupDropboxStorageCommand extends Command
+use function Laravel\Prompts\text;
+
+class SetupDropboxStorageCommand extends SetupStorageCommand
 {
     protected $signature = 'koel:storage:dropbox';
     protected $description = 'Set up Dropbox as the storage driver for Koel';
 
-    public function __construct(private readonly DotenvEditor $dotenvEditor)
-    {
-        parent::__construct();
-    }
-
     public function handle(bool $firstTry = true): int
     {
-        if (!License::isPlus()) {
-            $this->components->error('Dropbox as a storage driver is only available in Koel Plus.');
-
+        if (!$this->ensureKoelPlus('Dropbox')) {
             return self::FAILURE;
         }
 
         if ($firstTry) {
-            $this->components->info('Setting up Dropbox as the storage driver for Koel.');
-            $this->components->warn('Changing the storage configuration can cause irreversible data loss.');
-            $this->components->warn('Consider backing up your data before proceeding.');
+            $this->introduceSetup('Setting up Dropbox as the storage driver for Koel.');
         }
 
         $config = ['STORAGE_DRIVER' => 'dropbox'];
-        $config['DROPBOX_APP_KEY'] = $this->ask('Enter your Dropbox app key', env('DROPBOX_APP_KEY'));
-        $config['DROPBOX_APP_SECRET'] = $this->ask('Enter your Dropbox app secret', env('DROPBOX_APP_SECRET'));
 
-        $this->comment('Visit the following link to authorize Koel to access your Dropbox account.');
-        $this->comment('After you have authorized Koel, enter the access code below.');
-        $this->info(route('dropbox.authorize', ['key' => $config['DROPBOX_APP_KEY']]));
+        $config['DROPBOX_APP_KEY'] = text(
+            label: 'Enter your Dropbox app key',
+            default: (string) config('filesystems.disks.dropbox.app_key'),
+        );
 
-        $accessCode = $this->ask('Access code');
+        $config['DROPBOX_APP_SECRET'] = self::askForSecret(
+            label: 'Enter your Dropbox app secret',
+            currentValue: (string) config('filesystems.disks.dropbox.app_secret'),
+        );
+
+        $accessCode = text(
+            label: 'Access code',
+            hint: 'Visit '
+            . route('dropbox.authorize', ['key' => $config['DROPBOX_APP_KEY']])
+            . ' to authorize Koel, then paste the access code here.',
+        );
 
         $response = Http::asForm()
             ->withBasicAuth($config['DROPBOX_APP_KEY'], $config['DROPBOX_APP_SECRET'])
@@ -53,7 +52,7 @@ class SetupDropboxStorageCommand extends Command
 
         if ($response->failed()) {
             $this->error(
-                'Failed to authorize with Dropbox. The server said: ' . $response->json('error_description') . '.'
+                'Failed to authorize with Dropbox. The server said: ' . $response->json('error_description') . '.',
             );
 
             $this->info('Please try again.');
@@ -63,28 +62,29 @@ class SetupDropboxStorageCommand extends Command
 
         $config['DROPBOX_REFRESH_TOKEN'] = $response->json('refresh_token');
 
-        $this->dotenvEditor->setKeys($config);
-        $this->dotenvEditor->save();
+        $verified = $this->saveAndVerifyConfig(
+            $config,
+            static function () use ($config): void {
+                config()->set('filesystems.disks.dropbox', [
+                    'app_key' => $config['DROPBOX_APP_KEY'],
+                    'app_secret' => $config['DROPBOX_APP_SECRET'],
+                    'refresh_token' => $config['DROPBOX_REFRESH_TOKEN'],
+                ]);
 
-        config()->set('filesystems.disks.dropbox', [
-            'app_key' => $config['DROPBOX_APP_KEY'],
-            'app_secret' => $config['DROPBOX_APP_SECRET'],
-            'refresh_token' => $config['DROPBOX_REFRESH_TOKEN'],
-        ]);
+                Cache::forget('dropbox_access_token');
 
-        $this->comment('Uploading a test file to make sure everything is working...');
+                try {
+                    app()->build(DropboxStorage::class)->testSetup(); // build instead of make to avoid singleton issues
+                } catch (Throwable $e) {
+                    Cache::forget('dropbox_access_token');
 
-        try {
-            /** @var DropboxStorage $storage */
-            $storage = app()->build(DropboxStorage::class); // build instead of make to avoid singleton issues
-            $storage->testSetup();
-        } catch (Throwable $e) {
-            $this->error('Failed to upload test file: ' . $e->getMessage() . '.');
-            $this->comment('Please make sure the app has the correct permissions and try again.');
+                    throw $e;
+                }
+            },
+            'Please make sure the app has the correct permissions and try again.',
+        );
 
-            $this->dotenvEditor->restore();
-            Artisan::call('config:clear', ['--quiet' => true]);
-
+        if (!$verified) {
             return $this->handle(firstTry: false);
         }
 

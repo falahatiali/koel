@@ -2,8 +2,8 @@
 
 namespace App\Http\Requests\API\Playlist;
 
+use App\Http\Requests\API\Playlist\Concerns\ValidatesPlaylistFolder;
 use App\Http\Requests\API\Request;
-use App\Models\PlaylistFolder;
 use App\Rules\AllPlayablesAreAccessibleBy;
 use App\Rules\ValidImageData;
 use App\Rules\ValidSmartPlaylistRulePayload;
@@ -15,6 +15,7 @@ use Illuminate\Validation\Rule;
 /**
  * @property array<string> $songs
  * @property-read ?string $folder_id
+ * @property-read ?string $folder_name
  * @property-read ?string $description
  * @property-read array $rules
  * @property-read string $name
@@ -22,16 +23,18 @@ use Illuminate\Validation\Rule;
  */
 class PlaylistStoreRequest extends Request
 {
+    use ValidatesPlaylistFolder;
+
     /** @inheritdoc */
     public function rules(): array
     {
         return [
-            'name' => 'required',
-            'songs' => ['array', new AllPlayablesAreAccessibleBy($this->user())],
-            'description' => 'string|sometimes', // backward compatibility for mobile apps
-            'rules' => ['array', 'nullable', new ValidSmartPlaylistRulePayload()],
-            'folder_id' => ['nullable', 'sometimes', Rule::exists(PlaylistFolder::class, 'id')],
-            'cover' => ['sometimes', 'nullable', new ValidImageData()],
+            'name' => [Rule::required()],
+            'songs' => [Rule::array(), new AllPlayablesAreAccessibleBy($this->user())],
+            'description' => [Rule::string(), Rule::sometimes(), Rule::nullable()], // backward compatibility for mobile apps
+            'rules' => [Rule::array(), Rule::nullable(), new ValidSmartPlaylistRulePayload()],
+            ...$this->playlistFolderRules(),
+            'cover' => [Rule::sometimes(), Rule::nullable(), new ValidImageData()],
         ];
     }
 
@@ -41,6 +44,7 @@ class PlaylistStoreRequest extends Request
             name: $this->name,
             description: (string) $this->description,
             folderId: $this->folder_id,
+            folderName: $this->folder_name,
             cover: $this->cover,
             playableIds: Arr::wrap($this->songs),
             ruleGroups: $this->rules ? SmartPlaylistRuleGroupCollection::create(Arr::wrap($this->rules)) : null,

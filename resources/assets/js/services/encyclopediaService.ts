@@ -5,7 +5,7 @@ import { artistStore } from '@/stores/artistStore'
 import { playableStore } from '@/stores/playableStore'
 
 export const encyclopediaService = {
-  async fetchForArtist (artist: Artist) {
+  async fetchForArtist(artist: Artist) {
     artist = artistStore.syncWithVault(artist)[0]
     const cacheKey = ['artist.info', artist.id]
     if (cache.has(cacheKey)) {
@@ -20,8 +20,8 @@ export const encyclopediaService = {
     return info
   },
 
-  async fetchForAlbum (album: Album) {
-    album = albumStore.syncWithVault(album)[0]
+  async fetchForAlbum(album: Album) {
+    album = albumStore.byId(album.id) ?? album
     const cacheKey = ['album.info', album.id, album.name]
 
     if (cache.has(cacheKey)) {
@@ -33,7 +33,12 @@ export const encyclopediaService = {
 
     if (info?.cover) {
       album.cover = info.cover
-      playableStore.byAlbum(album).forEach(song => (song.album_cover = info.cover!))
+      album.small_cover = info.cover
+
+      playableStore.byAlbum(album).forEach(song => {
+        song.album_cover = info.cover!
+        song.album_small_cover = info.cover!
+      })
     }
 
     return info

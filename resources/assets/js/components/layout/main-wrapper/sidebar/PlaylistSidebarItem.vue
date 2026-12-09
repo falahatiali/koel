@@ -3,17 +3,18 @@
     :class="{ droppable }"
     :href="href"
     class="playlist select-none"
-    draggable="true"
+    :draggable="!isMobile.any"
     :active
+    @dblclick="onDblClick"
     @contextmenu="onContextMenu"
     @dragleave="onDragLeave"
     @dragover="onDragOver"
-    @dragstart="onDragStart"
+    @dragstart.stop="onDragStart"
     @drop="onDrop"
   >
     <template #icon>
-      <Icon v-if="isRecentlyPlayedList(list)" :icon="faClockRotateLeft" class="text-k-success" fixed-width />
-      <Icon v-else-if="isFavoriteList(list)" :icon="faStar" class="text-k-highlight" fixed-width />
+      <Icon v-if="isRecentlyPlayedList(list)" :icon="faClockRotateLeft" fixed-width />
+      <Icon v-else-if="isFavoriteList(list)" :icon="faHeart" fixed-width />
       <Icon v-else-if="list.is_smart" :icon="faWandMagicSparkles" fixed-width />
       <Icon v-else-if="list.is_collaborative" :icon="faUsers" fixed-width />
       <ListMusicIcon v-else :size="16" />
@@ -23,15 +24,19 @@
 </template>
 
 <script lang="ts" setup>
-import { faClockRotateLeft, faStar, faUsers, faWandMagicSparkles } from '@fortawesome/free-solid-svg-icons'
+import { faClockRotateLeft, faHeart, faUsers, faWandMagicSparkles } from '@fortawesome/free-solid-svg-icons'
+import isMobile from 'ismobilejs'
 import { ListMusicIcon } from 'lucide-vue-next'
-import { computed, ref, toRefs } from 'vue'
+import { computed, inject, ref, toRefs } from 'vue'
 import { defineAsyncComponent } from '@/utils/helpers'
 import { playableStore } from '@/stores/playableStore'
+import { recentlyPlayedStore } from '@/stores/recentlyPlayedStore'
 import { useRouter } from '@/composables/useRouter'
 import { useDraggable, useDroppable } from '@/composables/useDragAndDrop'
 import { usePlaylistContentManagement } from '@/composables/usePlaylistContentManagement'
 import { useContextMenu } from '@/composables/useContextMenu'
+import { playback } from '@/services/playbackManager'
+import { DraggedPlaylistKey } from '@/config/symbols'
 
 import SidebarItem from '@/components/layout/main-wrapper/sidebar/SidebarItem.vue'
 
@@ -44,6 +49,8 @@ const { startDragging } = useDraggable('playlist')
 const { acceptsDrop, resolveDroppedItems } = useDroppable(['playables', 'album', 'artist', 'browser-media'])
 const { openContextMenu } = useContextMenu()
 
+const draggedPlaylist = inject(DraggedPlaylistKey, ref<Playlist | null>(null))
+
 const droppable = ref(false)
 
 const { addToPlaylist } = usePlaylistContentManagement()
@@ -55,9 +62,11 @@ const isFavoriteList = (list: PlaylistLike): list is FavoriteList => list.name =
 const isRecentlyPlayedList = (list: PlaylistLike): list is RecentlyPlayedList => list.name === 'Recently Played'
 
 const active = computed(() => {
-  return (isCurrentScreen('Favorites') && isFavoriteList(list.value))
-    || (isCurrentScreen('RecentlyPlayed') && isRecentlyPlayedList(list.value))
-    || (isCurrentScreen('Playlist') && (list.value as Playlist).id === getRouteParam('id'))
+  return (
+    (isCurrentScreen('Favorites') && isFavoriteList(list.value)) ||
+    (isCurrentScreen('RecentlyPlayed') && isRecentlyPlayedList(list.value)) ||
+    (isCurrentScreen('Playlist') && (list.value as Playlist).id === getRouteParam('id'))
+  )
 })
 
 const href = computed(() => {
@@ -96,38 +105,63 @@ const onContextMenu = (event: MouseEvent) => {
   }
 }
 
-const onDragStart = (event: DragEvent) => isPlaylist(list.value) && startDragging(event, list.value)
+const onDblClick = async () => {
+  let playables: Playable[]
+
+  if (isFavoriteList(list.value)) {
+    playables = await playableStore.fetchFavorites()
+  } else if (isRecentlyPlayedList(list.value)) {
+    playables = await recentlyPlayedStore.fetch()
+  } else {
+    playables = await playableStore.fetchForPlaylist(list.value as Playlist)
+  }
+
+  if (playables.length) {
+    playback().queueAndPlay(playables)
+  }
+}
+
+const onDragStart = (event: DragEvent) => {
+  if (!isPlaylist(list.value)) {
+    return
+  }
+
+  startDragging(event, list.value)
+  draggedPlaylist.value = list.value
+}
 
 const onDragOver = (event: DragEvent) => {
-  if (!contentEditable.value) {
-    return false
-  }
-  if (!acceptsDrop(event)) {
-    return false
+  if (!contentEditable.value || !acceptsDrop(event)) {
+    return
   }
 
   event.preventDefault()
+  event.stopPropagation()
   droppable.value = true
-
-  return false
 }
 
-const onDragLeave = () => (droppable.value = false)
+const onDragLeave = (event: DragEvent) => {
+  if (!droppable.value) {
+    return
+  }
+
+  event.stopPropagation()
+  droppable.value = false
+}
 
 const onDrop = async (event: DragEvent) => {
-  droppable.value = false
+  if (!contentEditable.value || !acceptsDrop(event)) {
+    return
+  }
 
-  if (!contentEditable.value) {
-    return false
-  }
-  if (!acceptsDrop(event)) {
-    return false
-  }
+  event.preventDefault()
+  event.stopPropagation()
+  droppable.value = false
 
   const playables = await resolveDroppedItems(event)
 
   if (!playables?.length) {
-    return false
+    return
   }
 
   if (isFavoriteList(list.value)) {
@@ -135,13 +169,12 @@ const onDrop = async (event: DragEvent) => {
   } else if (isPlaylist(list.value)) {
     await addToPlaylist(list.value, playables)
   }
-
-  return false
 }
 </script>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
 .droppable {
-  @apply ring-1 ring-offset-0 ring-k-accent rounded-md cursor-copy;
+  @apply ring-1 ring-offset-0 ring-k-highlight rounded-md cursor-copy;
 }
 </style>

@@ -1,42 +1,42 @@
 <template>
   <div
     v-koel-focus
-    class="about text-k-text-secondary text-center max-w-[480px] overflow-hidden relative"
+    class="about text-center max-w-[480px] overflow-hidden relative"
     data-testid="about-koel"
     tabindex="0"
     @keydown.esc="close"
   >
     <main class="p-6">
       <div class="mb-4">
-        <img alt="Koel's logo" class="inline-block" src="@/../img/logo.svg" width="128">
+        <img alt="Logo" class="inline-block" :src="logo" width="128" />
       </div>
 
       <div class="current-version">
-        Koel {{ currentVersion }}
+        {{ appName }} {{ currentVersion }}
         <span v-if="isPlus" class="badge">Plus</span>
         <span v-else>Community</span>
         Edition
         <p v-if="isPlus" class="plus-badge">
           Licensed to {{ license.customerName }} &lt;{{ license.customerEmail }}&gt;
-          <br>
+          <br />
           License key: <span class="key font-mono">{{ license.shortKey }}</span>
         </p>
 
         <template v-else>
           <p v-if="currentUserCan.manageSettings()" class="py-3">
             <!-- close the modal first to prevent it from overlapping Lemonsqueezy's overlay -->
-            <BtnUpgradeToPlus class="!w-auto inline-block !px-6" @click.prevent="showPlusModal" />
+            <BtnUpgradeToPlus class="w-auto! inline-block px-6!" @click.prevent="showPlusModal" />
           </p>
         </template>
       </div>
 
       <p v-if="shouldNotifyNewVersion" data-testid="new-version-about">
         <a :href="latestVersionReleaseUrl" target="_blank">
-          A new version of Koel is available ({{ latestVersion }})!
+          A new version of {{ appName }} is available ({{ latestVersion }})!
         </a>
       </p>
 
-      <p class="author">
+      <p v-if="!hasCustomBranding" class="author" data-testid="about-author">
         Made with ❤️ by
         <a href="https://github.com/phanan" rel="noopener" target="_blank">Phan An</a>
         and quite a few awesome
@@ -54,50 +54,48 @@
     </main>
 
     <footer>
-      <Btn danger data-testid="close-modal-btn" rounded @click.prevent="close">Close</Btn>
+      <Btn variant="neutral" data-testid="close-modal-btn" rounded @click.prevent="close">Close</Btn>
     </footer>
   </div>
 </template>
 
 <script lang="ts" setup>
+import { defineAsyncComponent } from '@/utils/helpers'
 import { useKoelPlus } from '@/composables/useKoelPlus'
 import { useNewVersionNotification } from '@/composables/useNewVersionNotification'
-import { eventBus } from '@/utils/eventBus'
 import { usePolicies } from '@/composables/usePolicies'
+import { useBranding } from '@/composables/useBranding'
+import { useModal } from '@/composables/useModal'
 
 import Btn from '@/components/ui/form/Btn.vue'
 import BtnUpgradeToPlus from '@/components/koel-plus/BtnUpgradeToPlus.vue'
 import CreditsBlock from '@/components/meta/CreditsBlock.vue'
 
-const emit = defineEmits<{ (e: 'close'): void }>()
+const KoelPlusModal = defineAsyncComponent(() => import('@/components/koel-plus/KoelPlusModal.vue'))
 
-const {
-  shouldNotifyNewVersion,
-  currentVersion,
-  latestVersion,
-  latestVersionReleaseUrl,
-} = useNewVersionNotification()
+const emit = defineEmits<{ (e: 'close'): void }>()
+const { name: appName, logo, hasCustomBranding } = useBranding()
+const { shouldNotifyNewVersion, currentVersion, latestVersion, latestVersionReleaseUrl } = useNewVersionNotification()
 
 const { isPlus, license } = useKoelPlus()
 const { currentUserCan } = usePolicies()
+const { openModal } = useModal()
 
 const close = () => emit('close')
 
-const showPlusModal = () => {
-  close()
-  eventBus.emit('MODAL_SHOW_KOEL_PLUS')
-}
+const showPlusModal = () => openModal<'KOEL_PLUS'>(KoelPlusModal)
 
-const isDemo = window.IS_DEMO
+const isDemo = window.KOEL.is_demo
 </script>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
 p {
   @apply mx-0 my-3;
 }
 
 a {
-  @apply text-k-text-primary hover:text-k-accent;
+  @apply text-k-fg hover:text-k-highlight;
 }
 
 .plus-badge {

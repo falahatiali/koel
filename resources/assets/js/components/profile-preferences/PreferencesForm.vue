@@ -1,85 +1,61 @@
 <template>
-  <div class="space-y-3">
-    <FormRow v-if="isPlus">
-      <div>
-        <CheckBox v-model="preferences.make_uploads_public" name="make_uploads_public" />
-        Make uploaded songs public by default
-      </div>
-    </FormRow>
-    <FormRow v-if="isPlus">
-      <div>
-        <CheckBox v-model="preferences.include_public_media" name="include_public_media" />
-        Show other users’ public songs, albums, artists, and radio stations in your library (reload required)
-      </div>
-    </FormRow>
-    <FormRow>
-      <div>
-        <CheckBox v-model="preferences.continuous_playback" name="continuous_playback" />
-        {{ continuousPlaybackLabel }}
-      </div>
-    </FormRow>
-    <FormRow v-if="onMobile">
-      <div>
-        <CheckBox v-model="preferences.show_now_playing_notification" name="notify" />
-        Show “Now Playing” notification
-      </div>
-    </FormRow>
-    <FormRow v-if="!onMobile">
-      <div>
-        <CheckBox v-model="preferences.confirm_before_closing" name="confirm_closing" />
-        Confirm before closing Koel
-      </div>
-    </FormRow>
-    <FormRow v-if="showTranscodingOption">
-      <div>
-        <CheckBox
-          v-model="preferences.transcode_on_mobile"
-          data-testid="transcode_on_mobile"
-          name="transcode_on_mobile"
-        />
-        Convert and play media at
-        <select
-          v-model="preferences.transcode_quality"
-          :disabled="!preferences.transcode_on_mobile"
-          class="appearance-auto rounded"
-        >
-          <option v-for="quality in [64, 96, 128, 192, 256, 320]" :key="quality" :value="quality">{{ quality }}</option>
-        </select>
-        kbps on mobile
-      </div>
-    </FormRow>
-    <FormRow>
-      <div>
-        <CheckBox v-model="preferences.show_album_art_overlay" name="show_album_art_overlay" />
-        Show a translucent, blurred overlay of the current album’s art
-      </div>
+  <div class="space-y-4">
+    <FormRow v-for="row in rows" :key="row.id">
+      <component :is="row.component" v-bind="row.props" />
     </FormRow>
   </div>
 </template>
 
 <script lang="ts" setup>
 import isMobile from 'ismobilejs'
+import type { Component } from 'vue'
 import { computed, toRef } from 'vue'
+import { Filter } from '@/config/hooks'
+import { applyFilters } from '@/hooks'
 import { commonStore } from '@/stores/commonStore'
-import { preferenceStore as preferences } from '@/stores/preferenceStore'
+import { useAuthorization } from '@/composables/useAuthorization'
 import { useKoelPlus } from '@/composables/useKoelPlus'
+import { usePolicies } from '@/composables/usePolicies'
+import { canUploadFromThisDevice } from '@/utils/uploadAccess'
 
-import CheckBox from '@/components/ui/form/CheckBox.vue'
 import FormRow from '@/components/ui/form/FormRow.vue'
+import PreferenceToggleRow from '@/components/profile-preferences/PreferenceToggleRow.vue'
+import TranscodingPreferenceRow from '@/components/profile-preferences/TranscodingPreferenceRow.vue'
+import CrossfadePreferenceRow from '@/components/profile-preferences/CrossfadePreferenceRow.vue'
+
+export interface PreferenceRow {
+  id: string
+  component: Component
+  props?: Record<string, unknown>
+}
 
 const onMobile = isMobile.any
 const { isPlus } = useKoelPlus()
+const { currentUser } = useAuthorization()
+const { currentUserCan } = usePolicies()
+const canUpload = canUploadFromThisDevice()
 
+const isGuest = computed(() => currentUser.value.role === 'guest')
 const showTranscodingOption = toRef(commonStore.state, 'supports_transcoding')
 
+const includePublicMediaLabel = computed(() => {
+  const types = ['songs', 'albums', 'artists']
+
+  if (commonStore.state.uses_radio) {
+    types.push('radio stations')
+  }
+
+  types[types.length - 1] = `and ${types[types.length - 1]}`
+
+  return `Show other users' public ${types.join(', ')} in your library (reload required)`
+})
+
 const continuousPlaybackLabel = computed(() => {
-  const types = [
-    'playlist',
-    'album',
-    'artist',
-    'genre',
-    'podcast',
-  ]
+  const types = ['playlist', 'album', 'artist', 'genre']
+
+  if (commonStore.state.uses_podcasts) {
+    types.push('podcast')
+  }
 
   if (commonStore.state.uses_media_browser) {
     types.push('folder')
@@ -87,12 +63,37 @@ const continuousPlaybackLabel = computed(() => {
 
   types[types.length - 1] = `or ${types[types.length - 1]}`
 
-  return `Playing a song or episode triggers continuous playback of the entire ${types.join(', ')}`
-})
-</script>
+  const playable = commonStore.state.uses_podcasts ? 'a song or episode' : 'a song'
 
-<style lang="postcss" scoped>
-label {
-  @apply text-base;
-}
-</style>
+  return `Playing ${playable} triggers continuous playback of the entire ${types.join(', ')}`
+})
+
+const toggleRow = (preference: string, label: string, name?: string): PreferenceRow => ({
+  id: preference,
+  component: PreferenceToggleRow,
+  props: { preference, label, name },
+})
+
+const rows = computed(() =>
+  applyFilters<PreferenceRow[]>(Filter.PREFERENCE_ROWS, [
+    ...(isPlus.value && currentUserCan.uploadSongs()
+      ? [toggleRow('make_uploads_public', 'Make uploaded songs public by default')]
+      : []),
+    ...(canUpload ? [toggleRow('detect_duplicate_uploads', 'Detect and flag duplicate file uploads')] : []),
+    ...(isPlus.value && !isGuest.value ? [toggleRow('include_public_media', includePublicMediaLabel.value)] : []),
+    toggleRow('continuous_playback', continuousPlaybackLabel.value),
+    ...(onMobile ? [toggleRow('show_now_playing_notification', 'Show "Now Playing" notification', 'notify')] : []),
+    ...(!onMobile ? [toggleRow('confirm_before_closing', 'Confirm before closing Koel', 'confirm_closing')] : []),
+    ...(showTranscodingOption.value ? [{ id: 'transcoding', component: TranscodingPreferenceRow }] : []),
+    toggleRow('stream_lossless_when_supported', 'Stream lossless files as-is if supported'),
+    toggleRow('show_album_art_overlay', "Show a translucent, blurred overlay of the current album's art"),
+    ...(isPlus.value
+      ? [
+          toggleRow('normalize_volume', 'Play songs at about the same volume'),
+          toggleRow('show_waveform', 'Show waveform during playback'),
+        ]
+      : []),
+    { id: 'crossfade', component: CrossfadePreferenceRow },
+  ]),
+)
+</script>

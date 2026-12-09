@@ -18,13 +18,13 @@
 
 <script lang="ts" setup>
 import { faYoutube } from '@fortawesome/free-brands-svg-icons'
-import { unescape } from 'lodash'
+import { unescape } from 'lodash-es'
 import createYouTubePlayer from 'youtube-player'
 import { ref, watch } from 'vue'
 import type { YouTubePlayer } from 'youtube-player/dist/types'
 import { eventBus } from '@/utils/eventBus'
 import { requireInjection, use } from '@/utils/helpers'
-import { CurrentStreamableKey } from '@/symbols'
+import { CurrentStreamableKey } from '@/config/symbols'
 import { playback } from '@/services/playbackManager'
 
 import ScreenHeader from '@/components/ui/ScreenHeader.vue'
@@ -54,7 +54,10 @@ const currentStreamable = requireInjection(CurrentStreamableKey)
 /**
  * Pause video playback when a playable is played/resumed.
  */
-watch(() => currentStreamable.value?.playback_state, state => state === 'Playing' && player?.pauseVideo())
+watch(
+  () => currentStreamable.value?.playback_state,
+  state => state === 'Playing' && player?.pauseVideo(),
+)
 
 eventBus.on('PLAY_YOUTUBE_VIDEO', payload => {
   showingVideo.value = true
@@ -68,6 +71,7 @@ eventBus.on('PLAY_YOUTUBE_VIDEO', payload => {
 </script>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
 :deep(iframe#player) {
   /* this is the iframe created by the YouTubePlayer plugin, not the div element! */
   @apply -m-6 w-auto h-auto flex-1 flex flex-col;

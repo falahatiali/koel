@@ -1,10 +1,8 @@
 import { screen } from '@testing-library/vue'
-import type { Mock } from 'vitest'
-import { describe, expect, it, vi } from 'vitest'
+import type { Mock } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
-import { downloadService } from '@/services/downloadService'
 import { playbackService } from '@/services/QueuePlaybackService'
-import { commonStore } from '@/stores/commonStore'
 import { playableStore } from '@/stores/playableStore'
 import { albumStore } from '@/stores/albumStore'
 import { useContextMenu } from '@/composables/useContextMenu'
@@ -12,11 +10,13 @@ import { assertOpenContextMenu } from '@/__tests__/assertions'
 import AlbumContextMenu from './AlbumContextMenu.vue'
 import Component from './AlbumCard.vue'
 
+vi.mock('@/composables/useContextMenu')
+
 describe('albumCard', () => {
   const h = createHarness()
 
   const createAlbum = (overrides: Partial<Album> = {}) => {
-    return h.factory('album', {
+    return h.factory('album').make({
       id: 'iv',
       name: 'IV',
       artist_id: 'led-zeppelin',
@@ -48,37 +48,31 @@ describe('albumCard', () => {
     }
   }
 
-  it('renders', () => expect(renderComponent().html()).toMatchSnapshot())
-
-  it('renders external album', () => {
-    expect(renderComponent(createAlbum({ is_external: true })).html()).toMatchSnapshot()
-  })
-
-  it('downloads', async () => {
-    const mock = h.mock(downloadService, 'fromAlbum')
+  it('links the album artist to their page', () => {
     renderComponent()
 
-    await h.user.click(screen.getByTitle('Download all songs in the album IV'))
-
-    expect(mock).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('link', { name: 'Led Zeppelin' })).toHaveProperty(
+      'href',
+      expect.stringContaining('/artists/led-zeppelin'),
+    )
   })
 
-  it('does not have an option to download if downloading is disabled', async () => {
-    commonStore.state.allows_download = false
-    renderComponent()
+  it('shows a compilation album artist without a link', () => {
+    renderComponent(createAlbum({ artist_id: 'various', artist_name: 'Various Artists' }))
 
-    expect(screen.queryByText('Download')).toBeNull()
+    screen.getByText('Various Artists')
+    expect(screen.queryByRole('link', { name: 'Various Artists' })).toBeNull()
   })
 
   it('shuffles', async () => {
     h.createAudioPlayer()
 
-    const songs = h.factory('song', 10)
+    const songs = h.factory('song').make(10)
     const fetchMock = h.mock(playableStore, 'fetchSongsForAlbum').mockResolvedValue(songs)
     const shuffleMock = h.mock(playbackService, 'queueAndPlay').mockResolvedValue(void 0)
     const { album } = renderComponent(undefined, false)
 
-    await h.user.click(screen.getByTitle('Shuffle all songs in the album IV'))
+    await h.user.click(screen.getByRole('button', { name: 'Shuffle' }))
     await h.tick()
 
     expect(fetchMock).toHaveBeenCalledWith(album)
@@ -86,7 +80,6 @@ describe('albumCard', () => {
   })
 
   it('requests context menu', async () => {
-    vi.mock('@/composables/useContextMenu')
     const { openContextMenu } = useContextMenu()
     const { album } = renderComponent()
     await h.trigger(screen.getByTestId('artist-album-card'), 'contextMenu')

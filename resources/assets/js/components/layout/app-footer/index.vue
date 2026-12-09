@@ -1,11 +1,13 @@
 <template>
   <footer
     ref="root"
-    class="flex flex-col relative z-20 bg-k-bg-secondary h-k-footer-height"
+    class="flex flex-col relative z-20 bg-k-fg-3 border border-k-fg-5 m-4 rounded-xl overflow-hidden h-k-footer-height pt-(--progress-bar-height)"
     @mousemove="showControls"
     @contextmenu.prevent="requestContextMenu"
   >
-    <AudioPlayer v-show="currentStreamable" :class="isRadio && 'pointer-events-none'" />
+    <AudioPlayer v-show="currentStreamable" v-slot="{ progress }" :class="isRadio && 'pointer-events-none'">
+      <SongWaveform v-if="currentSong" :song="currentSong" :progress />
+    </AudioPlayer>
 
     <div class="fullscreen-backdrop hidden" />
 
@@ -23,23 +25,26 @@
 </template>
 
 <script lang="ts" setup>
-import { throttle } from 'lodash'
+import { useThrottleFn } from '@vueuse/core'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useFullscreen } from '@vueuse/core'
 import { eventBus } from '@/utils/eventBus'
 import { isEpisode, isRadioStation, isSong } from '@/utils/typeGuards'
 import { isAudioContextSupported } from '@/utils/supports'
 import { defineAsyncComponent, requireInjection } from '@/utils/helpers'
-import { CurrentStreamableKey } from '@/symbols'
+import { CurrentStreamableKey } from '@/config/symbols'
 import { artistStore } from '@/stores/artistStore'
 import { preferenceStore } from '@/stores/preferenceStore'
 import { audioService } from '@/services/audioService'
+import { volumeNormalizer } from '@/services/volumeNormalizer'
+import { crossfadeService } from '@/services/crossfadeService'
 import { playback } from '@/services/playbackManager'
 import { useContextMenu } from '@/composables/useContextMenu'
 
 import AudioPlayer from '@/components/layout/app-footer/AudioPlayer.vue'
 import ExtraControls from '@/components/layout/app-footer/FooterExtraControls.vue'
 import PlaybackControls from '@/components/layout/app-footer/FooterPlaybackControls.vue'
+import SongWaveform from '@/components/layout/app-footer/SongWaveform.vue'
 
 const SongInfo = defineAsyncComponent(() => import('@/components/layout/app-footer/FooterPlayableInfo.vue'))
 const RadioStationInfo = defineAsyncComponent(() => import('@/components/layout/app-footer/FooterRadioStationInfo.vue'))
@@ -59,6 +64,9 @@ const { openContextMenu } = useContextMenu()
 
 const showingUpNext = computed(() => nextPlayable.value && isFullscreen.value)
 const isRadio = computed(() => currentStreamable.value && isRadioStation(currentStreamable.value))
+const currentSong = computed(() =>
+  currentStreamable.value && isSong(currentStreamable.value) ? currentStreamable.value : null,
+)
 
 const requestContextMenu = (event: MouseEvent) => {
   if (document.fullscreenElement || !currentStreamable.value) {
@@ -105,9 +113,9 @@ const appBackgroundImage = computed(() => {
 })
 
 const initPlaybackRelatedServices = async () => {
-  const plyrWrapper = document.querySelector<HTMLElement>('.plyr')
+  const audioElement = document.querySelector<HTMLMediaElement>('#audio-player')
 
-  if (!plyrWrapper) {
+  if (!audioElement) {
     await nextTick()
     await initPlaybackRelatedServices()
     return
@@ -118,23 +126,36 @@ const initPlaybackRelatedServices = async () => {
 
   // If audio context is supported, initialize the audio service which handles audio processing (equalizer, etc.)
   if (isAudioContextSupported) {
-    audioService.init(playbackService.player.media)
+    audioService.init(playbackService.media)
+    volumeNormalizer.applyToStreamable(currentStreamable.value)
   }
 }
 
-watch(preferenceStore.initialized, async initialized => {
-  if (!initialized) {
+watch([currentStreamable, () => preferenceStore.normalize_volume], ([streamable]) => {
+  if (crossfadeService.active) {
     return
   }
 
-  await initPlaybackRelatedServices()
-}, { immediate: true })
+  volumeNormalizer.applyToStreamable(streamable)
+})
+
+watch(
+  preferenceStore.initialized,
+  async initialized => {
+    if (!initialized) {
+      return
+    }
+
+    await initPlaybackRelatedServices()
+  },
+  { immediate: true },
+)
 
 const setupControlHidingTimer = () => {
   hideControlsTimeout = window.setTimeout(() => root.value?.classList.add('hide-controls'), 5000)
 }
 
-const showControls = throttle(() => {
+const showControls = useThrottleFn(() => {
   if (!document.fullscreenElement) {
     return
   }
@@ -153,11 +174,11 @@ watch(isFullscreen, fullscreen => {
   }
 })
 
-eventBus.on('FULLSCREEN_TOGGLE', () => toggleFullscreen())
-  .on('UP_NEXT', next => (nextPlayable.value = next))
+eventBus.on('FULLSCREEN_TOGGLE', () => toggleFullscreen()).on('UP_NEXT', next => (nextPlayable.value = next))
 </script>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
 .v-enter-active,
 .v-leave-active {
   transition: opacity 2s ease;
@@ -185,12 +206,17 @@ footer {
       @apply opacity-0;
     }
 
+    &.hide-controls::after {
+      transition: opacity 2s ease-in-out !important;
+      @apply opacity-0;
+    }
+
     .wrapper {
       @apply z-[3];
     }
 
     &::before {
-      @apply bg-black bg-repeat absolute top-0 left-0 opacity-50 z-[1] pointer-events-none -m-[20rem];
+      @apply bg-black bg-repeat absolute top-0 left-0 opacity-50 z-1 pointer-events-none -m-[20rem];
       content: '';
       background-image:
         linear-gradient(135deg, #111 25%, transparent 25%), linear-gradient(225deg, #111 25%, transparent 25%),
@@ -207,9 +233,9 @@ footer {
     }
 
     &::after {
-      background-image: linear-gradient(0deg, rgba(0, 0, 0, 1) 0%, rgba(255, 255, 255, 0) 30vh);
+      background-image: linear-gradient(0deg, var(--color-bg) 0%, rgba(255, 255, 255, 0) 30vh);
       content: '';
-      @apply absolute w-full h-full top-0 left-0 z-[1] pointer-events-none;
+      @apply absolute w-full h-full top-0 left-0 z-1 pointer-events-none;
     }
 
     .fullscreen-backdrop {

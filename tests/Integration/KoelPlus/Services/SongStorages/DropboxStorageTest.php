@@ -5,6 +5,7 @@ namespace Tests\Integration\KoelPlus\Services\SongStorages;
 use App\Filesystems\DropboxFilesystem;
 use App\Helpers\Ulid;
 use App\Models\Song;
+use App\Models\User;
 use App\Services\SongStorages\DropboxStorage;
 use App\Values\UploadReference;
 use Illuminate\Http\Client\Request;
@@ -29,10 +30,13 @@ class DropboxStorageTest extends PlusTestCase
     private MockInterface|DropboxFilesystem $filesystem;
     private MockInterface|Client $client;
     private string $uploadedFilePath;
+    private User $uploader;
 
     public function setUp(): void
     {
         parent::setUp();
+
+        $this->uploader = create_user();
 
         config([
             'koel.storage_driver' => 'dropbox',
@@ -46,9 +50,9 @@ class DropboxStorageTest extends PlusTestCase
         $this->client = $this->mock(Client::class);
         $this->filesystem = $this->mock(DropboxFilesystem::class);
 
-        $this->filesystem->allows('getAdapter')->andReturn(
-            Mockery::mock(DropboxAdapter::class, ['getClient' => $this->client])
-        );
+        $this->filesystem
+            ->allows('getAdapter')
+            ->andReturn(Mockery::mock(DropboxAdapter::class, ['getClient' => $this->client]));
 
         self::mockDropboxRefreshAccessTokenCall();
 
@@ -67,18 +71,21 @@ class DropboxStorageTest extends PlusTestCase
         $service = app(DropboxStorage::class);
 
         Http::assertSent(static function (Request $request) {
-            return $request->hasHeader('Authorization', 'Basic ' . base64_encode('dropbox-key:dropbox-secret'))
+            return (
+                $request->hasHeader('Authorization', 'Basic ' . base64_encode('dropbox-key:dropbox-secret'))
                 && $request->isForm()
+                // @mago-ignore lint:no-insecure-comparison
                 && $request['refresh_token'] === 'coca-cola'
-                && $request['grant_type'] === 'refresh_token';
+                // @mago-ignore lint:no-insecure-comparison
+                && $request['grant_type'] === 'refresh_token'
+            );
         });
 
-        $user = create_user();
         $this->filesystem->expects('writeStream');
-        $reference = $service->storeUploadedFile($this->uploadedFilePath, $user);
+        $reference = $service->storeUploadedFile($this->uploadedFilePath, $this->uploader);
 
-        self::assertSame("dropbox://{$user->id}__random__song.mp3", $reference->location);
-        self::assertSame(artifact_path("tmp/random/song.mp3"), $reference->localPath);
+        self::assertSame("dropbox://{$this->uploader->public_id}__random__song.mp3", $reference->location);
+        self::assertSame(artifact_path('tmp/random/song.mp3'), $reference->localPath);
 
         self::assertSame('free-bird', Cache::get('dropbox_access_token'));
     }
@@ -92,6 +99,7 @@ class DropboxStorageTest extends PlusTestCase
         $reference = UploadReference::make(
             location: 'dropbox://koel/song.mp3',
             localPath: '/tmp/random/song.mp3',
+            originalFileName: 'song.mp3',
         );
 
         $this->client->expects('setAccessToken')->with('free-bird');
@@ -118,20 +126,31 @@ class DropboxStorageTest extends PlusTestCase
     public function getSongPresignedUrl(): void
     {
         $this->client->allows('setAccessToken');
-
-        /** @var Song $song */
-        $song = Song::factory()->create(['path' => 'dropbox://song.mp3', 'storage' => 'dropbox']);
+        $song = Song::factory()->createOne(['path' => 'dropbox://song.mp3', 'storage' => 'dropbox']);
 
         /** @var DropboxStorage $service */
         $service = app(DropboxStorage::class);
 
-        $this->filesystem->expects('temporaryUrl')
+        $this->filesystem
+            ->expects('temporaryUrl')
             ->with('song.mp3')
             ->andReturn('https://dropbox.com/song.mp3?token=123');
 
         self::assertSame(
             'https://dropbox.com/song.mp3?token=123',
-            $service->getPresignedUrl($song->storage_metadata->getPath())
+            $service->getPresignedUrl($song->storage_metadata->getPath()),
         );
+    }
+
+    #[Test]
+    public function getFileSize(): void
+    {
+        $this->client->allows('setAccessToken');
+        $this->filesystem->expects('fileSize')->with('song.mp3')->andReturn(1234);
+
+        /** @var DropboxStorage $service */
+        $service = app(DropboxStorage::class);
+
+        self::assertSame(1234, $service->getFileSize('song.mp3'));
     }
 }

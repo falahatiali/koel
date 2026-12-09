@@ -2,7 +2,9 @@
   <button
     v-if="tag === 'button'"
     ref="button"
-    class="text-base text-k-text-primary bg-k-primary px-3.5 py-2 rounded cursor-pointer"
+    :data-variant="variant"
+    :data-size="size"
+    class="text-base text-white border border-transparent bg-k-primary px-3.5 py-2 rounded-md cursor-pointer"
     type="button"
   >
     <slot>Click me</slot>
@@ -10,7 +12,9 @@
   <a
     v-else
     ref="button"
-    class="text-base text-k-text-primary bg-k-primary px-3.5 py-2 rounded cursor-pointer"
+    :data-variant="variant"
+    :data-size="size"
+    class="text-base text-white border border-transparent bg-k-primary px-3.5 py-2 rounded-md cursor-pointer"
   >
     <slot>Click me</slot>
   </a>
@@ -19,11 +23,14 @@
 <script lang="ts" setup>
 import { ref } from 'vue'
 
-withDefaults(defineProps<{ tag?: 'button' | 'a' }>(), {
+type Variant = 'success' | 'destructive' | 'highlight' | 'ghost' | 'neutral'
+type Size = 'small' | 'large'
+
+withDefaults(defineProps<{ tag?: 'button' | 'a'; variant?: Variant; size?: Size }>(), {
   tag: 'button',
 })
 
-const button = ref<HTMLButtonElement>()
+const button = ref<HTMLButtonElement | HTMLAnchorElement>()
 
 defineExpose({
   button,
@@ -31,10 +38,13 @@ defineExpose({
 </script>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
+
+/**
+ * Except for the `highlight` variant, button text colors are independent from the theme.
+ */
 button,
 a {
-  @apply text-k-text-primary !important;
-
   &:not([disabled]):hover {
     box-shadow: inset 0 0 0 10rem rgba(0, 0, 0, 0.1);
   }
@@ -43,37 +53,36 @@ a {
     box-shadow: inset 0 10px 10px -10px rgba(0, 0, 0, 0.6);
   }
 
-  &[big] {
+  &[disabled] {
+    @apply opacity-50 cursor-not-allowed;
+  }
+
+  &[data-size='large'] {
     @apply px-6 py-3;
   }
 
-  &[small] {
+  &[data-size='small'] {
     @apply text-[0.9rem] px-3 py-1;
   }
 
-  &[success] {
-    @apply bg-k-success;
+  &[data-variant='success'] {
+    @apply bg-k-success text-white;
   }
 
-  &[white] {
-    @apply bg-transparent text-k-text-secondary;
+  &[data-variant='neutral'] {
+    @apply bg-k-fg-10 text-k-fg;
   }
 
-  &[danger] {
-    @apply bg-k-danger;
+  &[data-variant='ghost'] {
+    @apply bg-transparent text-k-fg hover:text-k-fg-80 active:text-k-fg-70;
   }
 
-  &[grey],
-  &[gray] {
-    @apply bg-k-bg-secondary;
+  &[data-variant='destructive'] {
+    @apply bg-k-danger text-white;
   }
 
-  &[highlight] {
-    @apply bg-k-highlight;
-  }
-
-  &[transparent] {
-    @apply bg-transparent;
+  &[data-variant='highlight'] {
+    @apply bg-k-highlight text-k-highlight-fg;
   }
 
   &[rounded] {
@@ -89,7 +98,19 @@ a {
   }
 
   &[bordered] {
-    @apply border;
+    @apply border-k-fg-20 bg-transparent;
+
+    &[data-variant='success'] {
+      @apply border-k-success;
+    }
+
+    &[data-variant='destructive'] {
+      @apply border-k-danger;
+    }
+
+    &[data-variant='highlight'] {
+      @apply border-k-highlight text-k-highlight;
+    }
   }
 }
 </style>

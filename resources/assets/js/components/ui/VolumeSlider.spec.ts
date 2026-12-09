@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { fireEvent, screen } from '@testing-library/vue'
 import { createHarness } from '@/__tests__/TestHarness'
 import { socketService } from '@/services/socketService'
@@ -15,16 +15,13 @@ describe('volumeSlider.vue', () => {
   })
 
   it('mutes and unmutes', async () => {
-    const { html } = h.render(Component)
-    expect(html()).toMatchSnapshot()
+    h.render(Component)
     expect(volumeManager.volume.value).toEqual(5)
 
-    await h.user.click(screen.getByTitle('Mute'))
-    expect(html()).toMatchSnapshot()
+    await h.user.click(screen.getByText('Mute').closest('button')!)
     expect(volumeManager.volume.value).toEqual(0)
 
-    await h.user.click(screen.getByTitle('Unmute'))
-    expect(html()).toMatchSnapshot()
+    await h.user.click(screen.getByText('Unmute').closest('button')!)
     expect(volumeManager.volume.value).toEqual(5)
   })
 

@@ -40,16 +40,15 @@ class ArtistEventTest extends PlusTestCase
             EventSearchRequest::class => MockResponse::make(body: $eventSearchJson),
             GetLiteDataRequest::class => MockResponse::make(body: $liteDataJson),
         ]);
-
-        /** @var Artist $artist */
-        $artist = Artist::factory()->create([
+        $artist = Artist::factory()->createOne([
             'name' => 'Slayer',
         ]);
 
-        $this->getAs("api/artists/{$artist->id}/events")
-            ->assertJsonStructure(['*' => LiveEventResource::JSON_STRUCTURE])
-            ->assertJsonCount(2)
-            ->assertOk();
+        $this
+            ->getAs("api/artists/{$artist->id}/events", $artist->user)
+            ->assertOk()
+            ->assertJsonStructure(['events' => ['*' => LiveEventResource::JSON_STRUCTURE], 'nearby'])
+            ->assertJsonCount(2, 'events');
     }
 
     #[Test]
@@ -73,16 +72,15 @@ class ArtistEventTest extends PlusTestCase
 
         Cache::put(cache_key('Ticketmaster events', 'Slayer', 'DE'), collect([$event]), now()->addDay());
         Cache::forever(cache_key('IP to country code', '127.0.0.1'), 'DE');
-
-        /** @var Artist $artist */
-        $artist = Artist::factory()->create([
+        $artist = Artist::factory()->createOne([
             'name' => 'Slayer',
         ]);
 
-        $this->getAs("api/artists/{$artist->id}/events")
-            ->assertJsonStructure(['*' => LiveEventResource::JSON_STRUCTURE])
-            ->assertJsonCount(1)
-            ->assertOk();
+        $this
+            ->getAs("api/artists/{$artist->id}/events", $artist->user)
+            ->assertOk()
+            ->assertJsonStructure(['events' => ['*' => LiveEventResource::JSON_STRUCTURE], 'nearby'])
+            ->assertJsonCount(1, 'events');
 
         Saloon::assertNothingSent();
     }

@@ -1,12 +1,12 @@
 <template>
-  <form data-testid="edit-user-form" @submit.prevent="handleSubmit" @keydown.esc="maybeClose">
+  <form name="edit-user" data-testid="edit-user-form" @submit.prevent="handleSubmit" @keydown.esc="maybeClose">
     <header>
       <h1>Edit User</h1>
     </header>
 
     <main class="space-y-5">
       <AlertBox v-if="user.sso_provider" type="info">
-        This user logs in via SSO by {{ user.sso_provider }}.<br>
+        This user logs in via SSO by {{ user.sso_provider }}.<br />
       </AlertBox>
 
       <FormRow>
@@ -15,23 +15,15 @@
       </FormRow>
       <FormRow>
         <template #label>Email</template>
-        <TextInput
-          v-model="data.email"
-          :readonly="user.sso_provider"
-          name="email"
-          required
-          title="Email"
-          type="email"
-        />
+        <TextInput v-model="data.email" :readonly="user.sso_provider" name="email" required type="email" />
       </FormRow>
       <FormRow v-if="!user.sso_provider">
         <template #label>Password</template>
-        <TextInput
+        <PasswordField
           v-model="data.password"
           autocomplete="new-password"
           name="password"
           placeholder="Leave blank for no changes"
-          type="password"
         />
         <template #help>Min. 10 characters. Should be a mix of characters, numbers, and symbols.</template>
       </FormRow>
@@ -39,19 +31,16 @@
     </main>
 
     <footer>
-      <Btn class="btn-update" type="submit">Update</Btn>
-      <Btn class="btn-cancel" white @click.prevent="maybeClose">Cancel</Btn>
+      <Btn class="btn-update" :disabled="loading" type="submit">Update</Btn>
+      <Btn variant="neutral" class="btn-cancel" @click.prevent="maybeClose">Cancel</Btn>
     </footer>
   </form>
 </template>
 
 <script lang="ts" setup>
-import { pick } from 'lodash'
+import { pick } from 'lodash-es'
 import type { UpdateUserData } from '@/stores/userStore'
 import { userStore } from '@/stores/userStore'
-import { useDialogBox } from '@/composables/useDialogBox'
-import { useMessageToaster } from '@/composables/useMessageToaster'
-import { useModal } from '@/composables/useModal'
 import { useForm } from '@/composables/useForm'
 
 import Btn from '@/components/ui/form/Btn.vue'
@@ -59,20 +48,23 @@ import AlertBox from '@/components/ui/AlertBox.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
 import FormRow from '@/components/ui/form/FormRow.vue'
 import RolePicker from '@/components/user/RolePicker.vue'
+import PasswordField from '@/components/ui/form/PasswordField.vue'
 
+const props = defineProps<{ user: User }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
 
-const { toastSuccess } = useMessageToaster()
-const { showConfirmDialog } = useDialogBox()
+const { user } = props
 
 const close = () => emit('close')
 
-const user = useModal<'EDIT_USER_FORM'>().getFromContext('user')
-
-const { data, isPristine, handleSubmit } = useForm<UpdateUserData>({
+const { data, loading, handleSubmit, maybeClose } = useForm<UpdateUserData>({
   initialValues: {
     ...pick(user, 'name', 'email', 'role'),
     password: '',
+  },
+  toast: {
+    loading: 'Saving user…',
+    success: 'User profile updated.',
   },
   onSubmit: async data => {
     const formattedData = { ...data }
@@ -83,15 +75,7 @@ const { data, isPristine, handleSubmit } = useForm<UpdateUserData>({
 
     await userStore.update(user, formattedData)
   },
-  onSuccess: () => {
-    toastSuccess('User profile updated.')
-    close()
-  },
+  onSuccess: close,
+  onClose: close,
 })
-
-const maybeClose = async () => {
-  if (isPristine() || await showConfirmDialog('Discard all changes?')) {
-    close()
-  }
-}
 </script>

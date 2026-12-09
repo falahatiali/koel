@@ -1,4 +1,4 @@
-import { merge } from 'lodash'
+import { merge } from 'lodash-es'
 import { reactive } from 'vue'
 
 import PlayableListControls from '@/components/playable/playable-list/PlayableListControls.vue'
@@ -13,7 +13,7 @@ export const usePlayableListControls = (
       favorites: screen !== 'Favorites',
     },
     clearQueue: screen === 'Queue',
-    refresh: screen === 'Playlist',
+    refresh: ['Playlist', 'Songs'].includes(screen),
     filter: [
       'Queue',
       'Artist',
@@ -22,6 +22,7 @@ export const usePlayableListControls = (
       'RecentlyPlayed',
       'Playlist',
       'Search.Playables',
+      'OfflineSongs',
     ].includes(screen),
   }
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { screen } from '@testing-library/vue'
 import { createHarness } from '@/__tests__/TestHarness'
 import { playbackService } from '@/services/QueuePlaybackService'
@@ -10,7 +10,7 @@ import Component from './MediaBrowserContextMenu.vue'
 
 describe('mediaBrowserContextMenu.vue', () => {
   const h = createHarness({
-    beforeEach: () => queueStore.state.playables = [],
+    beforeEach: () => (queueStore.state.playables = []),
   })
 
   const renderComponent = (items: Array<Song | Folder>) => {
@@ -22,32 +22,34 @@ describe('mediaBrowserContextMenu.vue', () => {
   }
 
   it('opens the folder if the only item is a folder', async () => {
-    const folder = h.factory('folder', { path: 'foo/bar' })
+    const folder = h.factory('folder').make()
     const items = [folder]
     const goMock = h.mock(Router, 'go')
 
     await renderComponent(items)
     await h.user.click(screen.getByText('Open'))
 
-    expect(goMock).toHaveBeenCalledWith('/#/browse/foo/bar')
+    expect(goMock).toHaveBeenCalledWith(`/#/browse/${folder.id}`)
   })
 
   it('plays', async () => {
     h.createAudioPlayer()
 
-    const resolvedSongs = h.factory('song', 3)
+    const resolvedSongs = h.factory('song').make(3)
     const playMock = h.mock(playbackService, 'queueAndPlay')
     const resolveMock = h.mock(playableStore, 'resolveSongsFromMediaReferences').mockResolvedValue(resolvedSongs)
     const goMock = h.mock(Router, 'go')
 
     // we don't care about the actual references here, as this functionality should have been tested in the
     // mediaBrowser spec
-    const extractReferencesMock = h.mock(mediaBrowser, 'extractMediaReferences').mockReturnValue([{
-      id: 'foo',
-      type: 'song',
-    }])
+    const extractReferencesMock = h.mock(mediaBrowser, 'extractMediaReferences').mockReturnValue([
+      {
+        id: 'foo',
+        type: 'song',
+      },
+    ])
 
-    const items = [...h.factory('song', 2), h.factory('folder')]
+    const items = [...h.factory('song').make(2), h.factory('folder').make()]
 
     renderComponent(items)
 
@@ -55,31 +57,38 @@ describe('mediaBrowserContextMenu.vue', () => {
 
     await h.user.click(screen.getByText('Play'))
 
-    expect(resolveMock).toHaveBeenCalledWith([{
-      id: 'foo',
-      type: 'song',
-    }])
+    expect(resolveMock).toHaveBeenCalledWith(
+      [
+        {
+          id: 'foo',
+          type: 'song',
+        },
+      ],
+      false,
+    )
 
-    expect(playMock).toHaveBeenCalledWith(resolvedSongs)
+    expect(playMock).toHaveBeenCalledWith(resolvedSongs, false)
     expect(goMock).toHaveBeenCalledWith('/#/queue')
   })
 
   it('shuffles', async () => {
     h.createAudioPlayer()
 
-    const resolvedSongs = h.factory('song', 3)
+    const resolvedSongs = h.factory('song').make(3)
     const playMock = h.mock(playbackService, 'queueAndPlay')
     const resolveMock = h.mock(playableStore, 'resolveSongsFromMediaReferences').mockResolvedValue(resolvedSongs)
     const goMock = h.mock(Router, 'go')
 
     // we don't care about the actual references here, as this functionality should have been tested in the
     // mediaBrowser spec
-    const extractReferencesMock = h.mock(mediaBrowser, 'extractMediaReferences').mockReturnValue([{
-      id: 'foo',
-      type: 'song',
-    }])
+    const extractReferencesMock = h.mock(mediaBrowser, 'extractMediaReferences').mockReturnValue([
+      {
+        id: 'foo',
+        type: 'song',
+      },
+    ])
 
-    const items = [...h.factory('song', 2), h.factory('folder')]
+    const items = [...h.factory('song').make(2), h.factory('folder').make()]
 
     renderComponent(items)
 
@@ -87,28 +96,35 @@ describe('mediaBrowserContextMenu.vue', () => {
 
     await h.user.click(screen.getByText('Shuffle'))
 
-    expect(resolveMock).toHaveBeenCalledWith([{
-      id: 'foo',
-      type: 'song',
-    }], true)
+    expect(resolveMock).toHaveBeenCalledWith(
+      [
+        {
+          id: 'foo',
+          type: 'song',
+        },
+      ],
+      true,
+    )
 
     expect(playMock).toHaveBeenCalledWith(resolvedSongs, true)
     expect(goMock).toHaveBeenCalledWith('/#/queue')
   })
 
   it('adds to queue', async () => {
-    const resolvedSongs = h.factory('song', 3)
+    const resolvedSongs = h.factory('song').make(3)
     const queueMock = h.mock(queueStore, 'queue')
     const resolveMock = h.mock(playableStore, 'resolveSongsFromMediaReferences').mockResolvedValue(resolvedSongs)
 
     // we don't care about the actual references here, as this functionality should have been tested in the
     // mediaBrowser spec
-    const extractReferencesMock = h.mock(mediaBrowser, 'extractMediaReferences').mockReturnValue([{
-      id: 'foo',
-      type: 'song',
-    }])
+    const extractReferencesMock = h.mock(mediaBrowser, 'extractMediaReferences').mockReturnValue([
+      {
+        id: 'foo',
+        type: 'song',
+      },
+    ])
 
-    const items = [...h.factory('song', 2), h.factory('folder')]
+    const items = [...h.factory('song').make(2), h.factory('folder').make()]
 
     renderComponent(items)
 
@@ -116,10 +132,12 @@ describe('mediaBrowserContextMenu.vue', () => {
 
     await h.user.click(screen.getByText('Add to Queue'))
 
-    expect(resolveMock).toHaveBeenCalledWith([{
-      id: 'foo',
-      type: 'song',
-    }])
+    expect(resolveMock).toHaveBeenCalledWith([
+      {
+        id: 'foo',
+        type: 'song',
+      },
+    ])
 
     expect(queueMock).toHaveBeenCalledWith(resolvedSongs)
   })

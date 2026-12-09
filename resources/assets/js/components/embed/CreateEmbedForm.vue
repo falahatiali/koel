@@ -1,5 +1,9 @@
 <template>
-  <article class="w-[650px]" :class="(loading || encryptingOptions) && 'pointer-events-none opacity-70'">
+  <article
+    class="w-[650px]"
+    :class="(loading || encryptingOptions) && 'pointer-events-none opacity-70'"
+    @keydown.esc="emit('close')"
+  >
     <header>
       <h1>Embed {{ typeLabel }}</h1>
     </header>
@@ -11,7 +15,7 @@
         ref="previewIframe"
         :height="options.layout === 'compact' ? '150' : 350"
         :src="embedSrc"
-        allow="autoplay *; encrypted-media *;"
+        allow="autoplay *; encrypted-media *"
         class="rounded-xl bg-transparent w-full max-w-[650px] overflow-hidden border-0"
         data-testid="embed-preview-iframe"
         loading="lazy"
@@ -19,7 +23,7 @@
 
       <div
         v-show="showCode"
-        class="mt-5 px-4 py-2 font-mono break-all max-h-32 bg-white/5 rounded-md cursor-pointer select-all overflow-auto"
+        class="mt-5 px-4 py-2 font-mono break-all max-h-32 bg-k-fg-5 rounded-md cursor-pointer select-all overflow-auto"
         data-testid="embed-code"
         @click="copyCode"
       >
@@ -27,9 +31,9 @@
       </div>
     </main>
     <footer class="flex items-center">
-      <div class="flex-1">
-        <Btn primary type="submit" @click.prevent="copyCode">Copy Code</Btn>
-        <Btn white @click="emit('close')">Close</Btn>
+      <div class="flex-1 flex gap-2">
+        <Btn type="submit" @click.prevent="copyCode">Copy Code</Btn>
+        <Btn variant="neutral" @click="emit('close')">Close</Btn>
       </div>
       <label>
         <CheckBox v-model="showCode" />
@@ -40,7 +44,6 @@
 </template>
 
 <script setup lang="ts">
-import { useModal } from '@/composables/useModal'
 import { computed, onMounted, ref, watch } from 'vue'
 import { embedService } from '@/stores/embedService'
 import { themeStore } from '@/stores/themeStore'
@@ -49,19 +52,20 @@ import { copyText } from '@/utils/helpers'
 import { useMessageToaster } from '@/composables/useMessageToaster'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import { useForm } from '@/composables/useForm'
+import { clientUrl } from '@/utils/clientUrl'
 
 import Btn from '@/components/ui/form/Btn.vue'
 import EmbedOptionsPanel from '@/components/embed/EmbedOptionsPanel.vue'
 import CheckBox from '@/components/ui/form/CheckBox.vue'
 
+const props = defineProps<{ embeddable: Embeddable }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
+
+const { embeddable } = props
 
 const { isPlus } = useKoelPlus()
 const { toastSuccess } = useMessageToaster()
 const { handleHttpError } = useErrorHandler()
-const { getFromContext } = useModal<'CREATE_EMBED_FORM'>()
-
-const embeddable = getFromContext('embeddable')
 
 const previewIframe = ref<HTMLIFrameElement>()
 const embed = ref<Embed>()
@@ -69,14 +73,17 @@ const showCode = ref(false)
 const loading = ref(false)
 const encryptedOptions = ref('')
 
-const { data: options, handleSubmit: encryptOptions, loading: encryptingOptions } = useForm<EmbedOptions>({
+const {
+  data: options,
+  handleSubmit: encryptOptions,
+  loading: encryptingOptions,
+} = useForm<EmbedOptions>({
   initialValues: {
     theme: isPlus.value ? themeStore.getCurrentTheme().id : themeStore.getDefaultTheme().id,
     layout: ['songs', 'episodes'].includes(embeddable.type) ? 'compact' : 'full',
     preview: false,
   },
-  onSubmit: async data => encryptedOptions.value = await embedService.encryptOptions(data),
-  useOverlay: false,
+  onSubmit: async data => (encryptedOptions.value = await embedService.encryptOptions(data)),
 })
 
 watch(options, async () => await encryptOptions(), { immediate: true })
@@ -86,7 +93,7 @@ const embedSrc = computed(() => {
     return null
   }
 
-  return `${window.BASE_URL}#/embed/${embed.value.id}/${encryptedOptions.value}`
+  return clientUrl(`/embed/${embed.value.id}/${encryptedOptions.value}`)
 })
 
 const code = computed(() => {
@@ -94,9 +101,11 @@ const code = computed(() => {
     return ''
   }
 
-  return `<iframe src="${embedSrc.value}" style="border-radius:10px;width:100%;max-width:650px;overflow:hidden;"`
-    + ` height="${options.layout === 'compact' ? '150' : 350}" frameborder="0" allow="autoplay *;encrypted-media *;"`
-    + ' loading="lazy"></iframe>'
+  return (
+    `<iframe src="${embedSrc.value}" style="border-radius:10px;width:100%;max-width:650px;overflow:hidden;"` +
+    ` height="${options.layout === 'compact' ? '150' : 350}" frameborder="0" allow="autoplay *;encrypted-media *;"` +
+    ' loading="lazy"></iframe>'
+  )
 })
 
 watch(embedSrc, value => {
@@ -125,6 +134,9 @@ switch (embeddable.type) {
     break
   case 'episodes':
     typeLabel = 'Podcast Episode'
+    break
+  case 'favorites':
+    typeLabel = 'Favorites'
     break
   default:
     throw new Error('Unknown embeddable type')

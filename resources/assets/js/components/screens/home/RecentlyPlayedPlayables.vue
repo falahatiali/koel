@@ -1,44 +1,33 @@
 <template>
-  <HomeScreenBlock>
-    <template #header>
-      Recently Played
-      <ViewAllRecentlyPlayedPlayablesButton v-if="playables.length" class="float-right" />
+  <ShelfSection>
+    <template #header>Recently Played</template>
+    <template #actions>
+      <ViewAllRecentlyPlayedPlayablesButton v-if="playables.length" />
     </template>
-
-    <PlayableListSkeleton v-if="loading" class="border border-white/5 rounded-lg" />
+    <PlayableCardGridSkeleton v-if="loading" class="-mx-6" role="status" aria-busy="true" aria-label="Loading" />
     <template v-else>
-      <PlayableList
-        v-if="playables.length"
-        ref="playableList"
-        class="border border-white/5 rounded-lg overflow-hidden"
-        @press:enter="onPressEnter"
-      />
-      <p v-else class="text-k-text-secondary">Nothing played as of late.</p>
+      <PlayableCardGrid v-if="playables.length" class="-mx-6" :playables />
+      <p v-else>Nothing played as of late.</p>
     </template>
-  </HomeScreenBlock>
+  </ShelfSection>
 </template>
 
 <script lang="ts" setup>
-import { toRef, toRefs } from 'vue'
-import { overviewStore } from '@/stores/overviewStore'
-import { usePlayableList } from '@/composables/usePlayableList'
-import { playback } from '@/services/playbackManager'
+import { computed, toRefs } from 'vue'
+import { recentlyPlayedStore } from '@/stores/recentlyPlayedStore'
+import { isSong } from '@/utils/typeGuards'
 
-import HomeScreenBlock from '@/components/screens/home/HomeScreenBlock.vue'
+import ShelfSection from '@/components/ui/ShelfSection.vue'
 import ViewAllRecentlyPlayedPlayablesButton from '@/components/screens/home/ViewAllRecentlyPlayedPlayablesButton.vue'
-import PlayableListSkeleton from '@/components/playable/playable-list/PlayableListSkeleton.vue'
+import PlayableCardGrid from '@/components/screens/home/PlayableCardGrid.vue'
+import PlayableCardGridSkeleton from '@/components/screens/home/PlayableCardGridSkeleton.vue'
 
 const props = withDefaults(defineProps<{ loading?: boolean }>(), { loading: false })
 const { loading } = toRefs(props)
 
-const {
-  PlayableList,
-  playables,
-  playableList,
-  selectedPlayables,
-} = usePlayableList(toRef(overviewStore.state, 'recentlyPlayed'), {}, {
-  sortable: false,
-})
-
-const onPressEnter = () => selectedPlayables.value.length && playback().play(selectedPlayables.value[0])
+const playables = computed(() =>
+  recentlyPlayedStore.excerptState.playables.filter(
+    playable => !(isSong(playable) && playable.deleted) && playable.play_count > 0,
+  ),
+)
 </script>

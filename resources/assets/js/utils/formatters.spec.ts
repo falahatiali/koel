@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import type { ServerValidationError } from './formatters'
 import {
   br2nl,
+  formatBytes,
+  normalizeForComparison,
   parseValidationError,
   pluralize,
   secondsToHis,
@@ -34,13 +36,8 @@ describe('formatters utils', () => {
     const error: ServerValidationError = {
       message: 'The given data was invalid',
       errors: {
-        email: [
-          'The email has already been taken',
-          'The domain is blacklisted',
-        ],
-        name: [
-          'The name is required',
-        ],
+        email: ['The email has already been taken', 'The domain is blacklisted'],
+        name: ['The name is required'],
       },
     }
 
@@ -75,8 +72,42 @@ describe('formatters utils', () => {
     [['foo'], 'cat', 'cat'],
     [['foo', 'bar'], 'cat', 'cats'],
     [[], 'cat', 'cats'],
-  ])(
-    'pluralizes with array parameters',
-    (arr, noun, plural) => expect(pluralize(arr, noun)).toEqual(`${arr.length} ${plural}`),
+  ])('pluralizes with array parameters', (arr, noun, plural) =>
+    expect(pluralize(arr, noun)).toEqual(`${arr.length} ${plural}`),
   )
+
+  it.each([
+    [0, '0 B'],
+    [512, '512 B'],
+    [1024, '1 KB'],
+    [1536, '1.5 KB'],
+    [1048576, '1 MB'],
+    [1073741824, '1 GB'],
+    [524288000, '500 MB'],
+    [250 * 1024 ** 3, '250 GB'],
+    [1024 ** 4, '1 TB'],
+    [1.5 * 1024 ** 4, '1.5 TB'],
+    [1024 ** 6, '1024 PB'],
+  ])('formats %d bytes', (bytes, formatted) => expect(formatBytes(bytes)).toBe(formatted))
+
+  it.each<[string, string]>([
+    ['Hello World', 'hello world'],
+    ['AN AMAZING SONG', 'an amazing song'],
+    ['Xin chào Việt Nam', 'xin chao viet nam'],
+    ['Über den Wölken', 'uber den wolken'],
+    ['Café 你好', 'cafe 你好'],
+    ['你好世界', '你好世界'],
+    ['こんにちは世界', 'こんにちは世界'],
+    ['안녕하세요 세계', '안녕하세요 세계'.normalize('NFKD')],
+    ['مرحبا بالعالم', 'مرحبا بالعالم'],
+    ['Hello, World!', 'hello world'],
+    ['Fade - To Black', 'fade to black'],
+    ['Song Title (Remastered)', 'song title remastered'],
+    ['Song Title [Live]', 'song title live'],
+    ['Mr. Brightside', 'mr brightside'],
+    ["Don't Stop Me Now", 'dont stop me now'],
+    ['Hello   World', 'hello world'],
+  ])('normalizes "%s" for comparison', (input, expected) => {
+    expect(normalizeForComparison(input)).toBe(expected)
+  })
 })

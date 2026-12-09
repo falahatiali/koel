@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Models\Genre;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
+/** @extends Factory<Genre> */
 class GenreFactory extends Factory
 {
     protected $model = Genre::class;
@@ -13,7 +14,7 @@ class GenreFactory extends Factory
     public function definition(): array
     {
         return [
-            'name' => $this->faker->unique()->name(),
+            'name' => fake()->unique()->name(),
         ];
     }
 }

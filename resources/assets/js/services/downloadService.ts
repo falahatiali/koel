@@ -1,41 +1,52 @@
-import { authService } from '@/services/authService'
+import { signedUrlService } from '@/services/signedUrlService'
+import { zipDownloadService } from '@/services/zipDownloadService'
 import { playableStore } from '@/stores/playableStore'
 import { arrayify } from '@/utils/helpers'
 
 export const downloadService = {
-  fromPlayables (playables: MaybeArray<Playable>) {
-    const query = arrayify(playables).reduce((q, playable) => `songs[]=${playable.id}&${q}`, '')
-    this.trigger(`songs?${query}`)
-  },
+  async fromPlayables(playables: MaybeArray<Playable>) {
+    const items = arrayify(playables)
 
-  fromAlbum (album: Album) {
-    this.trigger(`album/${album.id}`)
-  },
-
-  fromArtist (artist: Artist) {
-    this.trigger(`artist/${artist.id}`)
-  },
-
-  fromPlaylist (playlist: Playlist) {
-    this.trigger(`playlist/${playlist.id}`)
-  },
-
-  fromFavorites () {
-    if (playableStore.state.favorites.length) {
-      this.trigger('favorites')
+    if (items.length === 1) {
+      await this.trigger(items[0])
+      return
     }
+
+    await zipDownloadService.start(items, 'koel-download', 'none')
   },
 
-  /**
-   * Build a download link using a segment and trigger it.
-   *
-   * @param  {string} uri The uri segment, corresponding to the playable(s),
-   *                      artist, playlist, or album.
-   */
-  trigger: (uri: string) => {
-    const sep = uri.includes('?') ? '&' : '?'
-    const url = `${window.BASE_URL}download/${uri}${sep}t=${authService.getAudioToken()}`
+  async fromAlbum(album: Album) {
+    await zipDownloadService.start(await playableStore.fetchSongsForAlbum(album), album.name, 'track')
+  },
 
-    open(url)
+  async fromArtist(artist: Artist) {
+    await zipDownloadService.start(await playableStore.fetchSongsForArtist(artist), artist.name, 'none')
+  },
+
+  async fromAlbums(albums: Album[]) {
+    await zipDownloadService.start(await playableStore.fetchSongsForAlbums(albums), 'koel-download', 'none')
+  },
+
+  async fromArtists(artists: Artist[]) {
+    await zipDownloadService.start(await playableStore.fetchSongsForArtists(artists), 'koel-download', 'none')
+  },
+
+  async fromPlaylist(playlist: Playlist) {
+    await zipDownloadService.start(await playableStore.fetchForPlaylist(playlist), playlist.name, 'position')
+  },
+
+  async fromFavorites() {
+    if (!playableStore.state.favorites.length) {
+      return
+    }
+
+    await zipDownloadService.start(playableStore.state.favorites, 'Favorites', 'none')
+  },
+
+  async trigger(playable: Playable) {
+    const link = document.createElement('a')
+    link.href = await signedUrlService.fetch(`songs/${playable.id}/download-url`)
+    link.download = ''
+    link.click()
   },
 }

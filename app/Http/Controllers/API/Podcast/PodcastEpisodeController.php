@@ -6,18 +6,19 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\SongResource;
 use App\Models\Podcast;
 use App\Repositories\SongRepository;
-use App\Services\PodcastService;
+use App\Services\Podcast\PodcastService;
 
 class PodcastEpisodeController extends Controller
 {
     public function __construct(
         private readonly SongRepository $episodeRepository,
-        private readonly PodcastService $podcastService
-    ) {
-    }
+        private readonly PodcastService $podcastService,
+    ) {}
 
     public function index(Podcast $podcast)
     {
+        $this->authorize('view', $podcast);
+
         if (request()->boolean('refresh')) {
             $this->podcastService->refreshPodcast($podcast);
         }

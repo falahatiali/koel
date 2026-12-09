@@ -3,34 +3,24 @@
 namespace App\Observers;
 
 use App\Models\RadioStation;
-use Illuminate\Support\Facades\File;
+use App\Services\Image\ModelImageObserver;
 
 class RadioStationObserver
 {
-    public function created(RadioStation $radioStation): void
+    private ModelImageObserver $logoObserver;
+
+    public function __construct()
     {
+        $this->logoObserver = ModelImageObserver::make('logo');
     }
 
     public function updating(RadioStation $radioStation): void
     {
-        if (!$radioStation->isDirty('logo')) {
-            return;
-        }
-
-        rescue_if(
-            $radioStation->getRawOriginal('logo'),
-            static function (string $oldLogo): void {
-                File::delete(image_storage_path($oldLogo));
-            }
-        );
-    }
-
-    public function updated(RadioStation $radioStation): void
-    {
+        $this->logoObserver->onModelUpdating($radioStation);
     }
 
     public function deleted(RadioStation $radioStation): void
     {
-        rescue_if($radioStation->logo_path, static fn (string $path) => File::delete($path));
+        $this->logoObserver->onModelDeleted($radioStation);
     }
 }

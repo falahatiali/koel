@@ -3,23 +3,18 @@
 namespace App\Listeners;
 
 use App\Events\SongFavoriteToggled;
-use App\Services\LastfmService;
+use App\Services\Integrations\LastfmService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 
 readonly class LoveTrackOnLastfm implements ShouldQueue
 {
-    public function __construct(private LastfmService $lastfm)
-    {
-    }
+    public function __construct(
+        private LastfmService $lastfm,
+    ) {}
 
     public function handle(SongFavoriteToggled $event): void
     {
-        if (
-            $event->song->isEpisode()
-            || !LastfmService::enabled()
-            || !$event->user->preferences->lastFmSessionKey
-            || $event->song->artist->is_unknown
-        ) {
+        if (!$event->song->isScrobbleable() || !$this->lastfm->isConnected($event->user)) {
             return;
         }
 

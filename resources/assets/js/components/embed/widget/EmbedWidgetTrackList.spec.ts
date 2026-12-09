@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
 import { screen } from '@testing-library/vue'
 import Component from './EmbedWidgetTrackList.vue'
@@ -9,7 +9,7 @@ describe('embedWidgetTrackList.vue', async () => {
   it('renders the track list', () => {
     h.render(Component, {
       props: {
-        playables: h.factory('song', 10),
+        playables: h.factory('song').make(10),
       },
       global: {
         stubs: {

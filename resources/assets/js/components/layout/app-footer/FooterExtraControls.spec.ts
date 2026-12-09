@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { screen } from '@testing-library/vue'
 import { createHarness } from '@/__tests__/TestHarness'
 import { eventBus } from '@/utils/eventBus'
@@ -18,9 +18,11 @@ describe('footerExtraControls.vue', () => {
     })
   }
 
-  it('renders', () => {
+  it('hides the fullscreen button when fullscreen is not supported', () => {
     h.setReadOnlyProperty(document, 'fullscreenEnabled', undefined)
-    expect(renderComponent().html()).toMatchSnapshot()
+    renderComponent()
+
+    expect(screen.queryByRole('button', { name: 'Enter fullscreen mode' })).toBeNull()
   })
 
   it('toggles fullscreen mode', async () => {
@@ -28,8 +30,14 @@ describe('footerExtraControls.vue', () => {
     renderComponent()
     const emitMock = h.mock(eventBus, 'emit')
 
-    await h.user.click(screen.getByTitle('Enter fullscreen mode'))
+    await h.user.click(screen.getByRole('button', { name: 'Enter fullscreen mode' }))
 
     expect(emitMock).toHaveBeenCalledWith('FULLSCREEN_TOGGLE')
+  })
+
+  it('hides the mini player button when the browser cannot open one', () => {
+    renderComponent()
+
+    expect(screen.queryByRole('button', { name: 'Open mini player' })).toBeNull()
   })
 })

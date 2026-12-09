@@ -2,19 +2,22 @@ import type { Component } from 'vue'
 import ContextMenu from '@/components/ui/context-menu/ContextMenu.vue'
 import Separator from '@/components/ui/context-menu/ContextMenuSeparator.vue'
 import MenuItem from '@/components/ui/context-menu/ContextMenuItem.vue'
-import { ContextMenuKey } from '@/symbols'
+
+import { ContextMenuKey } from '@/config/symbols'
 import { requireInjection } from '@/utils/helpers'
 import type { ContextMenus } from '@/config/contextMenus'
 
-type Position = {
-  top: number
-  left: number
-} | MouseEvent
+type Position =
+  | {
+      top: number
+      left: number
+    }
+  | MouseEvent
 
 export const useContextMenu = () => {
   const contextMenuOptions = requireInjection(ContextMenuKey)
 
-  const openContextMenu = <K extends keyof ContextMenus = never> (
+  const openContextMenu = <K extends keyof ContextMenus = never>(
     menu: Component,
     position: Position,
     props?: K extends keyof ContextMenus
@@ -44,9 +47,12 @@ export const useContextMenu = () => {
     }
   }
 
-  const trigger = (func: Closure) => {
+  const trigger = async (func: Closure) => {
+    // Start the callback before closing the menu to keep the click's user activation
+    // (needed for clipboard writes), but don't wait for it to finish.
+    const result = func()
     closeContextMenu()
-    func()
+    await result
   }
 
   return {

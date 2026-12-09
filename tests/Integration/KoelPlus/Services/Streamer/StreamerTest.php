@@ -6,8 +6,8 @@ use App\Enums\SongStorageType;
 use App\Models\Song;
 use App\Services\Streamer\Adapters\DropboxStreamerAdapter;
 use App\Services\Streamer\Adapters\LocalStreamerAdapter;
+use App\Services\Streamer\Adapters\RemoteDiskStreamerAdapter;
 use App\Services\Streamer\Adapters\S3CompatibleStreamerAdapter;
-use App\Services\Streamer\Adapters\SftpStreamerAdapter;
 use App\Services\Streamer\Streamer;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Integration\KoelPlus\Services\TestingDropboxStorage;
@@ -20,38 +20,40 @@ class StreamerTest extends PlusTestCase
     #[Test]
     public function resolveAdapters(): void
     {
-        collect(SongStorageType::cases())
-            ->each(static function (SongStorageType $type): void {
-                /** @var Song $song */
-                $song = Song::factory()->create(['storage' => $type]);
+        collect(SongStorageType::cases())->each(static function (SongStorageType $type): void {
+            $song = Song::factory()->createOne(['storage' => $type]);
 
-                if ($type === SongStorageType::DROPBOX) {
-                    self::mockDropboxRefreshAccessTokenCall();
-                }
+            if ($type === SongStorageType::DROPBOX) {
+                self::mockDropboxRefreshAccessTokenCall();
+            }
 
-                $streamer = new Streamer($song);
+            $streamer = new Streamer($song);
 
-                switch ($type) {
-                    case SongStorageType::S3:
-                    case SongStorageType::S3_LAMBDA:
-                        self::assertInstanceOf(S3CompatibleStreamerAdapter::class, $streamer->getAdapter());
-                        break;
+            switch ($type) {
+                case SongStorageType::S3:
+                case SongStorageType::S3_LAMBDA:
+                    self::assertInstanceOf(S3CompatibleStreamerAdapter::class, $streamer->getAdapter());
+                    break;
 
-                    case SongStorageType::DROPBOX:
-                        self::assertInstanceOf(DropboxStreamerAdapter::class, $streamer->getAdapter());
-                        break;
+                case SongStorageType::DROPBOX:
+                    self::assertInstanceOf(DropboxStreamerAdapter::class, $streamer->getAdapter());
+                    break;
 
-                    case SongStorageType::LOCAL:
-                        self::assertInstanceOf(LocalStreamerAdapter::class, $streamer->getAdapter());
-                        break;
+                case SongStorageType::LOCAL:
+                    self::assertInstanceOf(LocalStreamerAdapter::class, $streamer->getAdapter());
+                    break;
 
-                    case SongStorageType::SFTP:
-                        self::assertInstanceOf(SftpStreamerAdapter::class, $streamer->getAdapter());
-                        break;
+                case SongStorageType::SFTP:
+                    self::assertInstanceOf(RemoteDiskStreamerAdapter::class, $streamer->getAdapter());
+                    break;
 
-                    default:
-                        self::fail("Storage type not covered by tests: $type->value");
-                }
-            });
+                case SongStorageType::WEBDAV:
+                    self::assertInstanceOf(RemoteDiskStreamerAdapter::class, $streamer->getAdapter());
+                    break;
+
+                default:
+                    self::fail("Storage type not covered by tests: $type->value");
+            }
+        });
     }
 }

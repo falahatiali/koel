@@ -5,13 +5,14 @@ namespace App\Pipelines\Encyclopedia;
 use App\Http\Integrations\MusicBrainz\MusicBrainzConnector;
 use App\Http\Integrations\MusicBrainz\Requests\SearchForArtistRequest;
 use Closure;
-use Illuminate\Support\Facades\Cache;
 
 class GetMbidForArtist
 {
-    public function __construct(private readonly MusicBrainzConnector $connector)
-    {
-    }
+    use TriesRemember;
+
+    public function __construct(
+        private readonly MusicBrainzConnector $connector,
+    ) {}
 
     public function __invoke(?string $name, Closure $next): mixed
     {
@@ -19,9 +20,10 @@ class GetMbidForArtist
             return $next(null);
         }
 
-        $mbid = Cache::rememberForever(
-            cache_key('artist mbid', $name),
-            fn () => $this->connector->send(new SearchForArtistRequest($name))->json('artists.0.id'),
+        $mbid = self::tryRememberForever(
+            key: cache_key('artist mbid', $name),
+            nothingFoundTtl: now()->addWeek(),
+            callback: fn () => $this->connector->send(new SearchForArtistRequest($name))->json('artists.0.id'),
         );
 
         return $next($mbid);

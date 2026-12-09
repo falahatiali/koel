@@ -15,8 +15,7 @@ class AlbumTest extends PlusTestCase
     #[Test]
     public function updateAsOwner(): void
     {
-        /** @var Album $album */
-        $album = Album::factory()->create();
+        $album = Album::factory()->createOne();
 
         $this->putAs(
             "api/albums/{$album->id}",
@@ -24,7 +23,7 @@ class AlbumTest extends PlusTestCase
                 'name' => 'Updated Album Name',
                 'year' => 2023,
             ],
-            $album->user
+            $album->user,
         )->assertJsonStructure(AlbumResource::JSON_STRUCTURE);
 
         $album->refresh();
@@ -36,8 +35,7 @@ class AlbumTest extends PlusTestCase
     #[Test]
     public function adminCannotUpdateIfNonOwner(): void
     {
-        /** @var Album $album */
-        $album = Album::factory()->create();
+        $album = Album::factory()->createOne();
         $scaryBossMan = create_admin();
 
         self::assertFalse($album->belongsToUser($scaryBossMan));
@@ -48,15 +46,14 @@ class AlbumTest extends PlusTestCase
                 'name' => 'Updated Album Name',
                 'year' => 2023,
             ],
-            $scaryBossMan
+            $scaryBossMan,
         )->assertForbidden();
     }
 
     #[Test]
     public function updateForbiddenForNonOwners(): void
     {
-        /** @var Album $album */
-        $album = Album::factory()->create();
+        $album = Album::factory()->createOne();
         $randomDude = create_user();
 
         self::assertFalse($album->belongsToUser($randomDude));
@@ -67,7 +64,30 @@ class AlbumTest extends PlusTestCase
                 'name' => 'Updated Album Name',
                 'year' => 2023,
             ],
-            $randomDude
+            $randomDude,
         )->assertForbidden();
+    }
+
+    #[Test]
+    public function showIncludesEditPermissionForOwner(): void
+    {
+        $album = Album::factory()->createOne();
+
+        $this->getAs("api/albums/{$album->id}", $album->user)->assertJsonPath('permissions.edit', true);
+    }
+
+    #[Test]
+    public function updatingToNameOfAlbumOwnedBySomeoneElseFails(): void
+    {
+        $existingAlbum = Album::factory()->createOne(['name' => 'Black Album']);
+        $album = Album::factory()->for($existingAlbum->artist)->createOne();
+
+        $this->putAs(
+            "api/albums/{$album->id}",
+            ['name' => 'Black Album', 'merge' => true],
+            $album->user,
+        )->assertJsonValidationErrors(['name' => 'An album with the same name already exists for this artist.']);
+
+        self::assertModelExists($album);
     }
 }

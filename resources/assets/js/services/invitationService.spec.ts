@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { createHarness } from '@/__tests__/TestHarness'
 import factory from '@/__tests__/factory'
 import { authService } from '@/services/authService'
@@ -12,11 +12,10 @@ describe('invitationService', () => {
   it('accepts an invitation', async () => {
     const postMock = h.mock(http, 'post').mockResolvedValue({
       'audio-token': 'my-audio-token',
-      'token': 'my-token',
+      token: 'my-token',
     })
 
-    const setAudioTokenMock = h.mock(authService, 'setAudioToken')
-    const setApiTokenMock = h.mock(authService, 'setApiToken')
+    const setTokensMock = h.mock(authService, 'setTokensUsingCompositeToken')
 
     await invitationService.accept('invite-token', 'foo', 'bar')
 
@@ -26,12 +25,11 @@ describe('invitationService', () => {
       password: 'bar',
     })
 
-    expect(setAudioTokenMock).toHaveBeenCalledWith('my-audio-token')
-    expect(setApiTokenMock).toHaveBeenCalledWith('my-token')
+    expect(setTokensMock).toHaveBeenCalledWith({ 'audio-token': 'my-audio-token', token: 'my-token' })
   })
 
   it('invites users', async () => {
-    const prospects = factory.states('prospect')('user', 2)
+    const prospects = factory('user').state('prospect').make(2)
     const addMock = h.mock(userStore, 'add')
     const postMock = h.mock(http, 'post').mockResolvedValue(prospects)
 
@@ -46,7 +44,7 @@ describe('invitationService', () => {
   })
 
   it('revokes an invitation', async () => {
-    const user = factory.states('prospect')('user')
+    const user = factory('user').state('prospect').make()
     const removeMock = h.mock(userStore, 'remove')
     const deleteMock = h.mock(http, 'delete')
 

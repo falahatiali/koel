@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { screen } from '@testing-library/vue'
 import { createHarness } from '@/__tests__/TestHarness'
 import { commonStore } from '@/stores/commonStore'
@@ -10,8 +10,8 @@ describe('artistInfo.vue', () => {
 
   const renderComponent = async (mode: EncyclopediaDisplayMode = 'aside', info?: ArtistInfo) => {
     commonStore.state.uses_last_fm = true
-    info = info ?? h.factory('artist-info')
-    const artist = h.factory('artist', { name: 'Led Zeppelin' })
+    info = info ?? h.factory('artist-info').make()
+    const artist = h.factory('artist').make({ name: 'Led Zeppelin' })
 
     const fetchMock = h.mock(encyclopediaService, 'fetchForArtist').mockResolvedValue(info)
 
@@ -46,5 +46,17 @@ describe('artistInfo.vue', () => {
     }
 
     expect(screen.getByTestId('artist-info').classList.contains(mode)).toBe(true)
+  })
+
+  it('reports that there is no information to show', async () => {
+    const { emitted } = await renderComponent('full', h.factory('artist-info').make({ bio: { summary: '', full: '' } }))
+
+    expect(emitted().empty).toHaveLength(1)
+  })
+
+  it('does not report information that has text', async () => {
+    const { emitted } = await renderComponent('full')
+
+    expect(emitted().empty).toBeUndefined()
   })
 })

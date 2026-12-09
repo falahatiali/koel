@@ -2,7 +2,7 @@
   <dialog
     ref="el"
     :class="state.type"
-    class="border-0 p-0 bg-transparent backdrop:bg-black/80 outline-0"
+    class="m-auto border-0 p-0 bg-transparent backdrop:bg-black/80 outline-hidden"
     data-testid="overlay"
     @cancel.prevent="onCancel"
   >
@@ -21,8 +21,11 @@
 <script lang="ts" setup>
 import { faCircleCheck, faCircleExclamation, faCircleInfo, faWarning } from '@fortawesome/free-solid-svg-icons'
 import { defineAsyncComponent, reactive, ref } from 'vue'
+import { useModalDialogs } from '@/composables/useModalDialogs'
 
 const SoundBars = defineAsyncComponent(() => import('@/components/ui/SoundBars.vue'))
+
+const { showModalDialog } = useModalDialogs()
 
 const el = ref<HTMLDialogElement>()
 
@@ -34,7 +37,10 @@ const state = reactive<OverlayState>({
 
 const show = (options: Partial<OverlayState> = {}) => {
   Object.assign(state, options)
-  el.value?.open || el.value?.showModal()
+
+  if (el.value && !el.value.open) {
+    showModalDialog(el.value)
+  }
 }
 
 const hide = () => el.value?.close()
@@ -44,6 +50,7 @@ defineExpose({ show, hide })
 </script>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
 dialog {
   /* since the texts are placed directly on a dark backdrop, the colors should be a bit washed out */
 
@@ -57,10 +64,6 @@ dialog {
 
   &.info {
     @apply text-blue-400;
-  }
-
-  &.loading {
-    @apply text-k-text-secondary;
   }
 
   &.warning {

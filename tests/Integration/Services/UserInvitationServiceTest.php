@@ -54,7 +54,7 @@ class UserInvitationServiceTest extends TestCase
         $token = Str::uuid()->toString();
         $user = create_admin();
 
-        $prospect = User::factory()->for($user, 'invitedBy')->create([
+        $prospect = User::factory()->for($user, 'invitedBy')->createOne([
             'invitation_token' => $token,
             'invited_at' => now(),
         ]);
@@ -73,9 +73,7 @@ class UserInvitationServiceTest extends TestCase
     public function revokeByEmail(): void
     {
         $user = create_admin();
-
-        /** @var User $prospect */
-        $prospect = User::factory()->for($user, 'invitedBy')->create([
+        $prospect = User::factory()->for($user, 'invitedBy')->createOne([
             'invitation_token' => Str::uuid()->toString(),
             'invited_at' => now(),
         ]);
@@ -89,9 +87,7 @@ class UserInvitationServiceTest extends TestCase
     public function accept(): void
     {
         $admin = create_admin();
-
-        /** @var User $prospect */
-        $prospect = User::factory()->for($admin, 'invitedBy')->admin()->prospect()->create();
+        $prospect = User::factory()->for($admin, 'invitedBy')->admin()->prospect()->createOne();
 
         $user = $this->service->accept($prospect->invitation_token, 'Bruce Dickinson', 'SuperSecretPassword');
 
@@ -100,5 +96,17 @@ class UserInvitationServiceTest extends TestCase
         self::assertNull($user->invitation_token);
         self::assertNotNull($user->invitation_accepted_at);
         self::assertTrue(Hash::check('SuperSecretPassword', $user->password));
+    }
+
+    #[Test]
+    public function acceptWithoutPassword(): void
+    {
+        $admin = create_admin();
+        $prospect = User::factory()->for($admin, 'invitedBy')->admin()->prospect()->createOne();
+
+        $user = $this->service->accept($prospect->invitation_token, 'Bruce Dickinson', null);
+
+        self::assertFalse($user->is_prospect);
+        self::assertNull($user->password);
     }
 }

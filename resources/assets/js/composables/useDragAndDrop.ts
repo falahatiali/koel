@@ -1,3 +1,4 @@
+import { ref } from 'vue'
 import { pluralize } from '@/utils/formatters'
 import { arrayify, getPlayableProp } from '@/utils/helpers'
 import { logger } from '@/utils/logger'
@@ -10,7 +11,32 @@ import { mediaBrowser } from '@/services/mediaBrowser'
 
 type Draggable = MaybeArray<Playable> | Album | Artist | Genre | Playlist | PlaylistFolder | MaybeArray<Song | Folder>
 const draggableTypes = <const>['playables', 'album', 'artist', 'genre', 'playlist', 'playlist-folder', 'browser-media']
-type DraggableType = typeof draggableTypes[number]
+type DraggableType = (typeof draggableTypes)[number]
+
+export const currentDragType = ref<DraggableType | null>(null)
+
+const clearDragState = () => (currentDragType.value = null)
+
+document.addEventListener('dragend', clearDragState)
+document.addEventListener('drop', clearDragState, true)
+
+// Empty text hides the ghost — used when the hover target would no-op.
+export const setDragText = (text: string): void => {
+  const ghost = document.querySelector<HTMLElement>('#dragGhost')
+  if (!ghost) {
+    return
+  }
+
+  ghost.textContent = text
+  ghost.style.display = text ? 'block' : 'none'
+}
+
+// A transparent 1x1 image used to suppress the browser's default drag ghost.
+const emptyDragImage = (() => {
+  const img = new Image()
+  img.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+  return img
+})()
 
 const createGhostDragImage = (event: DragEvent, text: string): void => {
   if (!event.dataTransfer) {
@@ -20,14 +46,56 @@ const createGhostDragImage = (event: DragEvent, text: string): void => {
   let dragGhost = document.querySelector<HTMLElement>('#dragGhost')
 
   if (!dragGhost) {
-    // Create the element to be the ghost drag image.
     dragGhost = document.createElement('div')
     dragGhost.id = 'dragGhost'
+    dragGhost.setAttribute('aria-hidden', 'true')
     document.body.appendChild(dragGhost)
   }
 
   dragGhost.textContent = text
-  event.dataTransfer.setDragImage(dragGhost, 0, 0)
+
+  // Use a transparent image as the native drag ghost to avoid browser rendering artifacts.
+  // The real ghost is a custom DOM element that follows the cursor via the 'drag' event.
+  event.dataTransfer.setDragImage(emptyDragImage, 0, 0)
+
+  dragGhost.style.display = 'block'
+
+  let rafId: number | null = null
+
+  const cleanup = () => {
+    dragGhost!.style.display = 'none'
+
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId)
+      rafId = null
+    }
+
+    document.removeEventListener('drag', onDrag)
+    document.removeEventListener('dragend', cleanup)
+    document.removeEventListener('drop', cleanup, true)
+  }
+
+  const onDrag = (e: DragEvent) => {
+    if (e.clientX === 0 && e.clientY === 0) {
+      // Browser sends (0,0) as the final drag event — hide the ghost immediately.
+      cleanup()
+      return
+    }
+
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId)
+    }
+
+    rafId = requestAnimationFrame(() => {
+      dragGhost!.style.left = `${e.clientX}px`
+      dragGhost!.style.top = `${e.clientY}px`
+      rafId = null
+    })
+  }
+
+  document.addEventListener('drag', onDrag)
+  document.addEventListener('dragend', cleanup)
+  document.addEventListener('drop', cleanup, true)
 }
 
 const getDragType = (event: DragEvent) => {
@@ -40,6 +108,7 @@ export const useDraggable = (type: DraggableType) => {
       return
     }
 
+    currentDragType.value = type
     event.dataTransfer.effectAllowed = 'copyMove'
 
     let text: string
@@ -48,9 +117,10 @@ export const useDraggable = (type: DraggableType) => {
     switch (type) {
       case 'playables':
         dragged = arrayify(<Playable>dragged)
-        text = dragged.length === 1
-          ? `${dragged[0].title} by ${getPlayableProp(dragged[0], 'artist_name', 'podcast_author')}`
-          : pluralize(dragged, 'item')
+        text =
+          dragged.length === 1
+            ? `${dragged[0].title} by ${getPlayableProp(dragged[0], 'artist_name', 'podcast_author')}`
+            : pluralize(dragged, 'item')
 
         data = dragged.map(song => song.id)
         break
@@ -126,16 +196,21 @@ export const useDroppable = (acceptedTypes: DraggableType[]) => {
     }
   }
 
-  const resolveDroppedValue = async <T = Playlist> (event: DragEvent): Promise<T | undefined> => {
+  const resolveDroppedValue = async <T = Playlist>(event: DragEvent): Promise<T | undefined> => {
     try {
       switch (getDragType(event)) {
         case 'playlist':
           const id = String(JSON.parse(event.dataTransfer!.getData('application/x-koel.playlist')))
           return playlistStore.byId(id) as T | undefined
+        case 'playlist-folder':
+          const folderId = String(JSON.parse(event.dataTransfer!.getData('application/x-koel.playlist-folder')))
+          return playlistFolderStore.byId(folderId) as T | undefined
         default:
+          return undefined
       }
     } catch (error: unknown) {
       logger.error(error, event)
+      return undefined
     }
   }
 
@@ -163,7 +238,9 @@ export const useDroppable = (acceptedTypes: DraggableType[]) => {
           return playlist ? await playableStore.fetchForPlaylist(playlist) : <Song[]>[]
         case 'playlist-folder':
           const folder = playlistFolderStore.byId(<string>data)
-          return folder ? await playableStore.fetchForPlaylistFolder(folder) : <Song[]>[]
+          return folder
+            ? await playableStore.fetchForPlaylists(playlistFolderStore.playlistsInTree(folder))
+            : <Song[]>[]
         case 'browser-media':
           return await playableStore.resolveSongsFromMediaReferences(data)
         case 'genre':

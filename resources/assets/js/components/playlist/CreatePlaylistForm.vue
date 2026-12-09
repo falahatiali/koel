@@ -1,114 +1,72 @@
 <template>
-  <form class="md:w-[480px] w-full" @submit.prevent="handleSubmit" @keydown.esc="maybeClose">
+  <form name="create-playlist" class="md:w-[480px] w-full" @submit.prevent="handleSubmit" @keydown.esc="maybeClose">
     <header>
       <h1>
         New Playlist
-        <span v-if="playables.length" class="text-k-text-secondary" data-testid="from-playables">
-          from {{ pluralize(playables, entityName) }}
-        </span>
+        <span v-if="playables.length" data-testid="from-playables">from {{ pluralize(playables, entityName) }}</span>
       </h1>
     </header>
 
-    <main>
-      <div class="grid grid-cols-2 gap-4">
-        <FormRow>
-          <template #label>Name *</template>
-          <TextInput v-model="data.name" v-koel-focus name="name" placeholder="Playlist name" required />
-        </FormRow>
-        <FormRow>
-          <template #label>Folder</template>
-          <SelectBox v-model="data.folder_id">
-            <option :value="null" />
-            <option v-for="folder in folders" :key="folder.id" :value="folder.id">{{ folder.name }}</option>
-          </SelectBox>
-        </FormRow>
-        <FormRow class="col-span-2">
-          <template #label>Description</template>
-          <TextArea
-            v-model="data.description"
-            class="h-20"
-            name="description"
-            placeholder="Some optional description"
-          />
-        </FormRow>
-        <div class="flex cols-span-2 gap-3 items-center">
-          <span v-if="data.cover" class="w-24 h-24 aspect-square relative">
-            <img :src="data.cover" alt="Cover" class="w-24 h-24 rounded object-cover">
-            <button
-              type="button"
-              class="absolute inset-0 opacity-0 hover:opacity-100 bg-black/70 active:bg-black/85 active:text-[.9rem] transition-opacity"
-              @click.prevent="data.cover = null"
-            >
-              Remove
-            </button>
-          </span>
-          <div class="flex-1">
-            <FileInput v-if="!data.cover" accept="image/*" name="cover" @change="onImageInputChange">
-              Pick a cover (optional)
-            </FileInput>
-          </div>
-        </div>
-      </div>
+    <main class="flex flex-col">
+      <PlaylistDetailsFields
+        class="flex-1"
+        v-model:name="data.name"
+        v-model:folder-id="data.folder_id"
+        v-model:folder-name="data.folder_name"
+        v-model:description="data.description"
+        v-model:cover="data.cover"
+      />
     </main>
 
     <footer>
-      <Btn type="submit">Save</Btn>
-      <Btn white @click.prevent="maybeClose">Cancel</Btn>
+      <Btn :disabled="loading" type="submit">Save</Btn>
+      <Btn variant="neutral" @click.prevent="maybeClose">Cancel</Btn>
     </footer>
   </form>
 </template>
 
 <script lang="ts" setup>
-import { computed, toRef } from 'vue'
-import { playlistFolderStore } from '@/stores/playlistFolderStore'
+import { computed } from 'vue'
 import type { CreatePlaylistData } from '@/stores/playlistStore'
 import { playlistStore } from '@/stores/playlistStore'
 import { getPlayableCollectionContentType } from '@/utils/typeGuards'
 import { pluralize } from '@/utils/formatters'
 import { useRouter } from '@/composables/useRouter'
-import { useDialogBox } from '@/composables/useDialogBox'
-import { useMessageToaster } from '@/composables/useMessageToaster'
-import { useModal } from '@/composables/useModal'
 import { useForm } from '@/composables/useForm'
-import { useImageFileInput } from '@/composables/useImageFileInput'
 
 import Btn from '@/components/ui/form/Btn.vue'
-import TextInput from '@/components/ui/form/TextInput.vue'
-import FormRow from '@/components/ui/form/FormRow.vue'
-import SelectBox from '@/components/ui/form/SelectBox.vue'
-import TextArea from '@/components/ui/form/TextArea.vue'
-import FileInput from '@/components/ui/form/FileInput.vue'
+import PlaylistDetailsFields from '@/components/playlist/PlaylistDetailsFields.vue'
+
+const props = withDefaults(defineProps<{ playables?: Playable[]; folder?: PlaylistFolder | null }>(), {
+  playables: () => [],
+})
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 
-const { toastSuccess } = useMessageToaster()
-const { showConfirmDialog } = useDialogBox()
-const { go, url } = useRouter()
-const { getFromContext } = useModal<'CREATE_PLAYLIST_FORM'>()
+const { playables, folder: targetFolder } = props
 
-const folders = toRef(playlistFolderStore.state, 'folders')
-const targetFolder = getFromContext('folder')
-const playables = getFromContext('playables')
+const { go, url } = useRouter()
 
 const close = () => emit('close')
 
-const { data, isPristine, handleSubmit } = useForm<CreatePlaylistData>({
+const { data, loading, handleSubmit, maybeClose } = useForm<CreatePlaylistData>({
   initialValues: {
     name: '',
     description: '',
     folder_id: targetFolder?.id ?? null,
+    folder_name: null,
     cover: null,
+  },
+  toast: {
+    loading: 'Creating playlist…',
+    success: (playlist: Playlist) => `Playlist "${playlist.name}" created.`,
   },
   onSubmit: async data => await playlistStore.store(data, playables),
   onSuccess: (playlist: Playlist) => {
     close()
-    toastSuccess(`Playlist "${playlist.name}" created.`)
     go(url('playlists.show', { id: playlist.id }))
   },
-})
-
-const { onImageInputChange } = useImageFileInput({
-  onImageDataUrl: dataUrl => (data.cover = dataUrl),
+  onClose: close,
 })
 
 const entityName = computed(() => {
@@ -116,15 +74,9 @@ const entityName = computed(() => {
     case 'songs':
       return 'song'
     case 'episodes':
-      return 'song'
+      return 'episode'
     default:
       return 'item'
   }
 })
-
-const maybeClose = async () => {
-  if (isPristine() || await showConfirmDialog('Discard all changes?')) {
-    close()
-  }
-}
 </script>

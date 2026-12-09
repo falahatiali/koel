@@ -1,7 +1,10 @@
+---
+description: Configure Google or generic OpenID Connect SSO for Koel Plus, including environment variables and user management.
+---
+
 # Single Sign-On
 
-Apart from the default authentication mechanism with email and password, users can also log in to Koel Plus via Single Sign-On (SSO).
-As of current, the only supported SSO provider is Google, with more to come in the future.
+Apart from the default authentication mechanism with email and password, users can also log in to Koel Plus via Single Sign-On (SSO). Koel supports Google and any OpenID Connect–compliant identity provider (Authentik, Authelia, Keycloak, Zitadel, …).
 
 ## Google
 
@@ -30,12 +33,34 @@ Save the `.env` file and reload Koel. You should now see a "Log in with Google" 
 
 Clicking on the Google button will open a new window where you can log in with your Google account (make sure to allow pop-ups if you have a pop-up blocker enabled).
 
+## OpenID Connect
+
+Koel works with any OIDC-compliant provider. Set the issuer URL (the one that exposes `/.well-known/openid-configuration`), the client ID, and the client secret:
+
+```
+SSO_OIDC_ISSUER=https://your-idp.example.com
+SSO_OIDC_CLIENT_ID=<your-client-id>
+SSO_OIDC_CLIENT_SECRET=<your-client-secret>
+```
+
+Set the redirect URI in your IdP to `https://<your-koel-domain>/auth/oidc/callback`. Koel asks for the `openid`, `email`, and `profile` scopes.
+
+Optionally, customize the label shown on the login button (defaults to "OpenID Connect"):
+
+```
+SSO_OIDC_BUTTON_LABEL=Authentik
+```
+
+Save the `.env` file and reload Koel. A corresponding button appears on the login page.
+
 ## User Management
 
 When a user logs in via SSO for the first time, a new user account will be created in Koel with the email address, name, avatar, and the SSO ID obtained from the SSO provider.
-If, however, there's already an existing user with the same email address , Koel will merge the two accounts with a sensible merging strategy.
+If, however, there's already an existing user with the same email address, Koel will merge the two accounts with a sensible merging strategy.
 
-SSO users can update their name and avatar, but not their email address. Furthermore, a new user created via SSO does not have a password set and won't be able to log in via the email+password method.
+New SSO users are given the **User** role by default. To place them in the **Guest** role instead, set `SSO_DEFAULT_ROLE=guest` in your `.env` file.
+
+SSO users can update their name and avatar, but not their email address. A new user created via SSO has no password at first. They can set one on their [profile](../usage/profile-preferences) and then also log in with their email and password.
 
 <script lang="ts" setup>
 import googleOauth from '../assets/img/plus/google-oauth.webp'

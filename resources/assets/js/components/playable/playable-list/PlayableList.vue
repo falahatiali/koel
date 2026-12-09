@@ -3,42 +3,63 @@
     ref="wrapper"
     class="playable-list-wrap relative flex flex-col flex-1 overflow-auto py-0"
     data-testid="song-list"
-    tabindex="0"
     @keydown.delete.prevent.stop="handleDelete"
     @keydown.enter.prevent.stop="handleEnter"
     @keydown.a.prevent="selectAllWithKeyboard"
+    @keydown.up.down="onArrowKey"
   >
-    <PlayableListHeader v-if="config.hasHeader" :content-type="contentType" @sort="sort" />
-
-    <VirtualScroller
-      v-slot="{ item }: { item: PlayableRow }"
-      :item-height="calculatedItemHeight"
-      :items="rows"
-      @scrolled-to-end="$emit('scrolled-to-end')"
-    >
+    <DefineRow v-slot="{ item }">
       <PlayableListItem
-        :key="item.playable.id"
-        :item="item"
+        :item
         :show-disc="showDiscLabel(item.playable)"
-        draggable="true"
+        :draggable="!isMobile.any"
         @click="onClick(item, $event)"
         @dragleave="onDragLeave"
         @dragstart="onDragStart(item, $event)"
         @play="onPlay(item.playable)"
         @contextmenu.prevent="onContextMenu(item, $event)"
+        @request-context-menu="onContextMenu(item, $event)"
         @dragover.prevent="onDragOver"
         @drop.prevent="onDrop(item, $event)"
         @dragend.prevent="onDragEnd"
       />
+    </DefineRow>
+
+    <template v-if="unvirtualized">
+      <PlayableListHeader v-if="config.hasHeader" :content-type="contentType" @sort="sort" />
+      <div ref="rowsBox" tabindex="-1" class="focus:outline-hidden">
+        <ReuseRow v-for="item in rows" :key="item.playable.id" :item />
+      </div>
+    </template>
+
+    <VirtualScroller
+      v-else
+      carries-screen-header
+      ref="virtualScroller"
+      tabindex="-1"
+      class="focus:outline-hidden"
+      :item-height="calculatedItemHeight"
+      :items="rows"
+      @scrolled-to-end="$emit('scrolled-to-end')"
+    >
+      <template #before>
+        <ScreenHeaderPinned v-if="config.hasHeader">
+          <PlayableListHeader :content-type="contentType" @sort="sort" />
+        </ScreenHeaderPinned>
+      </template>
+
+      <template #default="{ item }: { item: PlayableRow }">
+        <ReuseRow :key="item.playable.id" :item />
+      </template>
     </VirtualScroller>
   </div>
 </template>
 
 <script lang="ts" setup>
-import { findIndex, throttle } from 'lodash'
+import { createReusableTemplate, useThrottleFn } from '@vueuse/core'
 import isMobile from 'ismobilejs'
 import type { Ref } from 'vue'
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, toRaw, watch } from 'vue'
 import { defineAsyncComponent, requireInjection } from '@/utils/helpers'
 import { getPlayableCollectionContentType } from '@/utils/typeGuards'
 import { preferenceStore as preferences } from '@/stores/preferenceStore'
@@ -46,7 +67,6 @@ import { queueStore } from '@/stores/queueStore'
 import { useDraggable, useDroppable } from '@/composables/useDragAndDrop'
 import { useListSelection } from '@/composables/useListSelection'
 import { playback } from '@/services/playbackManager'
-import { useSwipeDirection } from '@/composables/useSwipeDirection'
 import { useContextMenu } from '@/composables/useContextMenu'
 
 import {
@@ -55,22 +75,26 @@ import {
   PlayableListContextKey,
   PlayableListSortFieldKey,
   SelectedPlayablesKey,
-} from '@/symbols'
+} from '@/config/symbols'
 
 import PlayableListItem from '@/components/playable/playable-list/PlayableListItem.vue'
 import VirtualScroller from '@/components/ui/VirtualScroller.vue'
 import PlayableListHeader from '@/components/playable/playable-list/PlayableListHeader.vue'
+import ScreenHeaderPinned from '@/components/ui/ScreenHeaderPinned.vue'
+
+const props = withDefaults(defineProps<{ unvirtualized?: boolean }>(), { unvirtualized: false })
 
 const emit = defineEmits<{
   (e: 'press:enter', event: KeyboardEvent): void
   (e: 'press:delete'): void
   (e: 'reorder', song: Playable, placement: Placement): void
   (e: 'sort', field: MaybeArray<PlayableListSortField>, order: SortOrder): void
-  (e: 'swipe', direction: 'up' | 'down'): void
   (e: 'scrolled-to-end'): void
 }>()
 
 const PlayableContextMenu = defineAsyncComponent(() => import('@/components/playable/PlayableContextMenu.vue'))
+
+const [DefineRow, ReuseRow] = createReusableTemplate<{ item: PlayableRow }>()
 
 const { startDragging } = useDraggable('playables')
 const { getDroppedData, acceptsDrop } = useDroppable(['playables'])
@@ -83,25 +107,34 @@ const [config] = requireInjection<[Partial<PlayableListConfig>]>(PlayableListCon
 const [context] = requireInjection<[PlayableListContext]>(PlayableListContextKey)
 
 const wrapper = ref<HTMLElement>()
+const virtualScroller = ref<InstanceType<typeof VirtualScroller>>()
+const rowsBox = ref<HTMLElement>()
 const sortFields = ref<PlayableListSortField[]>([])
 
-useSwipeDirection(
-  () => wrapper.value,
-  direction => emit('swipe', direction),
-)
+let rowsByPlayableId = new Map<Playable['id'], PlayableRow>()
 
 const rows = computed(() => {
+  const previousRowsByPlayableId = rowsByPlayableId
+  rowsByPlayableId = new Map()
+
   return playables.value.map<PlayableRow>(playable => {
-    return reactive({
-      playable,
-      selected: false,
-    })
+    const previousRow = previousRowsByPlayableId.get(playable.id)
+
+    const row =
+      previousRow && toRaw(previousRow.playable) === toRaw(playable) && !rowsByPlayableId.has(playable.id)
+        ? previousRow
+        : reactive({ playable, selected: false })
+
+    rowsByPlayableId.set(playable.id, row)
+
+    return row
   })
 })
 
 const {
   select,
   selectAllWithKeyboard,
+  moveSelectionWithArrowKey,
   clearSelection,
   toggleSelected,
   isSelected,
@@ -113,20 +146,18 @@ const {
 } = useListSelection(rows, 'playable.id')
 
 const shouldTriggerContinuousPlayback = computed(() => {
-  return preferences.continuous_playback
-    && typeof context.type !== 'undefined'
-    && ['Playlist', 'Album', 'Artist', 'Genre', 'Favorites'].includes(context.type)
+  return (
+    preferences.continuous_playback &&
+    typeof context.type !== 'undefined' &&
+    ['Playlist', 'Album', 'Artist', 'Genre', 'Favorites'].includes(context.type)
+  )
 })
 
 const contentType = computed(() => getPlayableCollectionContentType(rows.value.map(({ playable }) => playable)))
 
 const getAllPlayablesWithSort = () => rows.value.map(row => row.playable)
 
-watch(
-  selected,
-  () => setSelectedPlayables(selected.value.map(({ playable }) => playable)),
-  { deep: true },
-)
+watch(selected, () => setSelectedPlayables(selected.value.map(({ playable }) => playable)))
 
 const sort = (field: MaybeArray<PlayableListSortField>, order: SortOrder) => {
   // we simply pass the sort event from the header up to the parent component
@@ -138,7 +169,7 @@ const render = () => {
   reapplySelection()
 }
 
-watch(playables, () => render(), { deep: true })
+watch(rows, () => render())
 
 const handleDelete = () => {
   emit('press:delete') // eslint-disable-line vue/custom-event-name-casing
@@ -148,6 +179,30 @@ const handleDelete = () => {
 const handleEnter = (event: KeyboardEvent) => {
   emit('press:enter', event) // eslint-disable-line vue/custom-event-name-casing
   clearSelection()
+}
+
+const onArrowKey = (event: KeyboardEvent) => {
+  if ((event.target as HTMLElement).matches('input')) {
+    return
+  }
+
+  event.preventDefault()
+  event.stopPropagation()
+
+  const index = moveSelectionWithArrowKey(event)
+
+  if (index === null) {
+    return
+  }
+
+  if (props.unvirtualized) {
+    rowsBox.value?.focus({ preventScroll: true })
+    rowsBox.value?.children[index]?.scrollIntoView({ block: 'nearest' })
+    return
+  }
+
+  virtualScroller.value?.getScrollerElement()?.focus({ preventScroll: true })
+  virtualScroller.value?.scrollToIndexIfHidden(index)
 }
 
 const onDragStart = async (row: PlayableRow, event: DragEvent) => {
@@ -165,13 +220,32 @@ const onDragStart = async (row: PlayableRow, event: DragEvent) => {
   startDragging(event, selectedPlayables.value)
 }
 
-const onDragOver = throttle((event: DragEvent) => {
+let currentDropTarget: HTMLElement | null = null
+
+const clearDropTarget = () => {
+  currentDropTarget?.classList.remove('droppable', 'dragover-top', 'dragover-bottom')
+  currentDropTarget = null
+}
+
+const onDragOver = useThrottleFn((event: DragEvent) => {
   if (!config.reorderable) {
     return
   }
 
   if (acceptsDrop(event)) {
-    const target = event.target as HTMLElement
+    const target = (event.target as HTMLElement).closest('.playable-list-item') as HTMLElement | null
+
+    if (!target) {
+      return
+    }
+
+    // If we moved to a different item, clear the old one
+    if (currentDropTarget && currentDropTarget !== target) {
+      clearDropTarget()
+    }
+
+    currentDropTarget = target
+
     const rect = target.getBoundingClientRect()
     const midPoint = rect.top + rect.height / 2
     target.classList.remove('dragover-top', 'dragover-bottom')
@@ -182,30 +256,37 @@ const onDragOver = throttle((event: DragEvent) => {
 }, 50)
 
 const onDragLeave = (event: DragEvent) => {
-  (event.target as HTMLElement).closest('.playable-item')?.classList.remove('droppable', 'dragover-top', 'dragover-bottom')
+  // Only clear if the cursor actually left the item (not just moved between children)
+  const related = event.relatedTarget
+
+  if (!(related instanceof Node) || !currentDropTarget?.contains(related)) {
+    clearDropTarget()
+  }
+
   return false
 }
 
 const onDrop = (row: PlayableRow, event: DragEvent) => {
   if (!config.reorderable || !getDroppedData(event) || !selectedPlayables.value.length) {
     wrapper.value?.classList.remove('dragging')
-    return onDragLeave(event)
+    clearDropTarget()
+    return false
   }
 
   wrapper.value?.classList.remove('dragging')
 
   if (!inSelectedRange(row)) {
-    emit(
-      'reorder',
-      row.playable,
-      (event.target as HTMLElement).classList.contains('dragover-bottom') ? 'after' : 'before',
-    )
+    emit('reorder', row.playable, currentDropTarget?.classList.contains('dragover-bottom') ? 'after' : 'before')
   }
 
-  return onDragLeave(event)
+  clearDropTarget()
+  return false
 }
 
-const onDragEnd = () => wrapper.value?.classList.remove('dragging')
+const onDragEnd = () => {
+  wrapper.value?.classList.remove('dragging')
+  clearDropTarget()
+}
 
 const onClick = (row: PlayableRow, event: MouseEvent) => {
   // If we're on a touch device, or if Ctrl/Cmd key is pressed, just toggle selection.
@@ -282,7 +363,7 @@ const showDiscLabel = (row: Playable) => {
     return false
   }
 
-  const index = findIndex(rows.value, ({ playable }) => playable.id === row.id)
+  const index = rows.value.findIndex(({ playable }) => playable.id === row.id)
   return discIndexMap.value[index] !== undefined
 }
 
@@ -297,19 +378,29 @@ const calculatedItemHeight = computed(() => {
   const discCount = Object.keys(discIndexMap.value).length
   const totalAdditionalPixels = discCount * discNumberHeight
 
-  const totalHeight = (rows.value.length * standardSongItemHeight) + totalAdditionalPixels
+  const totalHeight = rows.value.length * standardSongItemHeight + totalAdditionalPixels
 
   return totalHeight / rows.value.length
 })
 
+const scrollToPlayable = (playable: Playable) => {
+  const index = rows.value.findIndex(row => row.playable.id === playable.id)
+
+  if (index >= 0) {
+    virtualScroller.value?.scrollToIndex(index)
+  }
+}
+
 defineExpose({
   getAllPlayablesWithSort,
+  scrollToPlayable,
 })
 
 onMounted(() => render())
 </script>
 
 <style lang="postcss">
+@reference '@css/app.pcss';
 .playable-list-wrap {
   .virtual-scroller {
     @apply flex-1;
@@ -321,7 +412,7 @@ onMounted(() => render())
 
   .song-list-header > span,
   .song-item > span {
-    @apply text-left p-2 align-middle text-ellipsis overflow-hidden whitespace-nowrap;
+    @apply text-left p-2 align-middle truncate;
 
     &.time {
       @apply basis-20 overflow-visible;
@@ -336,7 +427,7 @@ onMounted(() => render())
     }
 
     &.collaborator {
-      @apply basis-[72px];
+      @apply basis-20;
     }
 
     &.year {
@@ -348,7 +439,15 @@ onMounted(() => render())
     }
 
     &.added-at {
-      @apply basis-36 text-left;
+      @apply basis-44 text-left;
+    }
+
+    &.rating {
+      @apply basis-36 text-left overflow-visible;
+    }
+
+    &.favorite {
+      @apply basis-16 text-center;
     }
 
     &.extra {
@@ -365,7 +464,7 @@ onMounted(() => render())
   }
 
   .song-list-header {
-    @apply tracking-widest uppercase cursor-pointer text-k-text-secondary;
+    @apply tracking-widest uppercase cursor-pointer text-k-fg-70;
 
     .extra {
       @apply px-0;
@@ -396,8 +495,8 @@ onMounted(() => render())
       width: 200%;
     }
 
-    .song-item :is(.track-number, .album, .time, .year, .genre, .added-at),
-    .song-list-header :is(.track-number, .album, .time, .year, .genre, .added-at) {
+    .song-item :is(.track-number, .album, .time, .year, .genre, .collaborator, .added-at, .rating, .favorite),
+    .song-list-header :is(.track-number, .album, .time, .year, .genre, .collaborator, .added-at, .rating, .favorite) {
       display: none;
     }
 

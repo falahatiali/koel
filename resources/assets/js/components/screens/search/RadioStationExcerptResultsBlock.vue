@@ -25,7 +25,7 @@ import ExcerptResultBlock from '@/components/screens/search/ExcerptResultBlock.v
 import RadioStationCardSkeleton from '@/components/radio/RadioStationCardSkeleton.vue'
 import RadioStationCard from '@/components/radio/RadioStationCard.vue'
 
-const props = withDefaults(defineProps<{ stations?: RadioStation[], searching?: boolean }>(), {
+const props = withDefaults(defineProps<{ stations?: RadioStation[]; searching?: boolean }>(), {
   stations: () => [],
   searching: false,
 })
@@ -34,6 +34,7 @@ const { stations, searching } = toRefs(props)
 </script>
 
 <style lang="postcss" scoped>
+@reference '@css/app.pcss';
 .results {
   @apply grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-3;
 }

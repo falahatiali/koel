@@ -1,5 +1,6 @@
 ---
 outline: [ 2, 2 ]
+description: Common Koel issues and solutions, debugging steps, log locations, and how to get help.
 ---
 
 # Troubleshooting
@@ -28,7 +29,7 @@ Below are a couple of commands that might help in this area:
 rm -rf vendor && composer install
 
 # Clear node_modules, re-install, and re-build the front-end assets
-rm -rf node_modules && pnpm install && pnpm build
+rm -rf node_modules && pnpm install && pnpm run build
 
 # Clear the Laravel cache. This command is automatically run after `composer install`.
 php artisan cache:clear
@@ -55,6 +56,11 @@ An example output might look like this:
 If you're still stuck, check below for a couple of common issues and their solutions.
 
 ## Common Issues
+
+::: Koel is stuck at the loading screen after a fresh installation
+If Koel isn't getting passed the loading screen, but there's no error in the console, there might be a cache issue.
+Try clearing your browser's cache. A neat trick is to open the DevTools panel, go to the Network tab, tick the
+"Disable cache" checkbox, and refresh Koel with DevTools open.
 
 ::: details You run into a permission issue
 Make sure your web server has the necessary permissions to _recursively_ read/write to critical folders like `storage`,
@@ -103,6 +109,13 @@ and re-activating your license key.
 ::: details You've reinstalled or moved Koel to another server and receive a Koel Plus license error
 This typically comes from the fact that Koel Plus supports only one installation per license key. To fix the issue,
 you can either disable the current activation via the Lemon Squeezy dashboard or email me for support.
+:::
+
+::: details Passkeys fail with "can't be added from this address" or "can't be used from this address"
+Passkeys are tied to the domain in your `APP_URL`. They work at that domain and its subdomains, on any port. Set
+`APP_URL` to the domain people open Koel at (e.g. `APP_URL=https://music.example.com`), then run
+`php artisan config:clear`. Behind a reverse proxy, make sure [`TRUSTED_PROXIES`](environment-variables.md) covers the proxy.
+Passkeys also don't work when Koel is opened by IP address (like `192.168.1.10`). Use a host name instead.
 :::
 
 ## Reinstalling Koel

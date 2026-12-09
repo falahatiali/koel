@@ -1,3 +1,7 @@
+---
+description: Integrating Ticketmaster for live event listings on artist pages, including API key setup and country detection.
+---
+
 # Ticketmaster
 
 [Ticketmaster](https://www.ticketmaster.com/) is one of the most popular ticketing platforms for events, tours, and
@@ -46,6 +50,8 @@ IPINFO_TOKEN=sample-52d06efe5f5b10d
 Reload the server, and Koel will attempt to look up the user's country by sending their IP address (and only that)
 to IPinfo's API. If successful, Koel will use the detected country code to search for events. If not, it will fall
 back to the default country code, which in turn defaults to `US` as described above.
+
+If the artist has no upcoming events in that country, the Events tab shows their events elsewhere instead, and says so.
 
 <script lang="ts" setup>
 import ticketmasterApp from '../assets/img/plus/ticketmaster-app.avif'
